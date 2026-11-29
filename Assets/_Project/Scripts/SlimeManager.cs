@@ -366,7 +366,7 @@ public class SlimeManager : MonoBehaviour
 
     /// <summary>
     /// Clique na slime. Segue as regras do GDD:
-    /// clique-base = baseGooPerClick x nivel do Comodo;
+    /// clique-base = baseGooPerClick x nivel da sala atual;
     /// clique normal = clique-base x (1 + bonus do Guarda-roupas);
     /// clique critico = clique-base x multiplicador critico (5x, sem o bonus
     /// do Guarda-roupas). Multiplicadores globais (euforia, diversao) valem
@@ -377,14 +377,14 @@ public class SlimeManager : MonoBehaviour
         ApplyPendingCareDecay();
         SaveData data = Save();
 
-        float comodoLevel = 1f;
+        float roomLevel = 1f;
         float wardrobeBonus = 0f;
         float critChance = 0f;
         float critMultiplier = 5f;
         FurnitureManager furniture = FurnitureManager.Instance;
         if (furniture != null)
         {
-            comodoLevel = furniture.ComodoLevel;
+            roomLevel = furniture.RoomLevel(HorizontalNavegationController.CurrentRoom);
             wardrobeBonus = furniture.WardrobeBonusFraction;
             critChance = furniture.DresserCritChance;
             critMultiplier = furniture.CritMultiplier;
@@ -400,7 +400,7 @@ public class SlimeManager : MonoBehaviour
         // Walkman (sticker): +no clique-base do Comodo. Controle Retro
         // (sticker): +gosma por clique — aplicados sobre os bonus de
         // moveis/comodo, nao somados a eles.
-        float cliqueBase = baseGooPerClick * comodoLevel
+        float cliqueBase = baseGooPerClick * roomLevel
             * (1f + StickerManager.ClickBaseBonusFraction);
         bool critical = critChance > 0f && UnityEngine.Random.value < critChance;
         float gain = critical
@@ -446,15 +446,15 @@ public class SlimeManager : MonoBehaviour
     /// </summary>
     public float StandardClickGoo()
     {
-        float comodoLevel = 1f;
+        float roomLevel = 1f;
         float wardrobeBonus = 0f;
         FurnitureManager furniture = FurnitureManager.Instance;
         if (furniture != null)
         {
-            comodoLevel = furniture.ComodoLevel;
+            roomLevel = furniture.RoomLevel(HorizontalNavegationController.CurrentRoom);
             wardrobeBonus = furniture.WardrobeBonusFraction;
         }
-        return baseGooPerClick * comodoLevel
+        return baseGooPerClick * roomLevel
             * (1f + StickerManager.ClickBaseBonusFraction)
             * (1f + wardrobeBonus)
             * (1f + StickerManager.ClickGooBonusFraction);

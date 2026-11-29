@@ -129,6 +129,14 @@ public class VerticalNavegationController : MonoBehaviour
 
     public void OpenRoomLvlPanel()
     {
+        // O controlador dos cards nao existe na cena (so ha os cards);
+        // criado em runtime para nada depender de wiring manual no editor.
+        if (roomLvlPanel != null &&
+            roomLvlPanel.GetComponent<RoomLevelPanelController>() == null)
+        {
+            roomLvlPanel.AddComponent<RoomLevelPanelController>();
+        }
+
         OpenPanel(roomLvlPanel);
     }
 

@@ -156,7 +156,7 @@ public class FoodBonusManager : MonoBehaviour
 
             case FoodEffectKind.InstantAfkMinutes:
                 slime.AddGooPassive(
-                    FurnitureManager.BedGooRate(FurnitureManager.Instance.FurnitureLevel(FurnitureKind.Bed))
+                    FurnitureManager.Instance.BaseAfkGooPerSecond
                     * tier.effectValue * 60f);
                 break;
 
@@ -175,7 +175,9 @@ public class FoodBonusManager : MonoBehaviour
 
             case FoodEffectKind.ComodoCostGoo:
                 slime.AddGooPassive(
-                    FurnitureManager.Instance.ComodoUpgradeCostBase() * tier.effectValue);
+                    FurnitureManager.Instance.ComodoUpgradeCostBase(
+                        HorizontalNavegationController.CurrentRoom)
+                    * tier.effectValue);
                 break;
 
             case FoodEffectKind.HungerFill:
@@ -258,7 +260,7 @@ public class FoodBonusManager : MonoBehaviour
         return total;
     }
 
-    private bool PruneExpired()
+    public bool PruneExpired()
     {
         SaveData data = Save();
         if (data == null || data.foodBuffs == null || data.foodBuffs.Count == 0)

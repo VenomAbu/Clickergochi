@@ -108,7 +108,7 @@ public class PopupMovelController : MonoBehaviour
 
         if (priceTMP != null)
         {
-            priceTMP.text = FurnitureShopUI.FormatGoo(cost);
+            priceTMP.text = FurnitureShopUI.FormatCompact(cost);
             if (priceColorCached)
                 priceTMP.color = priceDefaultColor;
         }

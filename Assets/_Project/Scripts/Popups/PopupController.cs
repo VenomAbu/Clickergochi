@@ -680,4 +680,134 @@ public class PopupController : MonoBehaviour
     {
         GameAudioManager.Instance?.PlayClose();
     }
+
+    // =========================================
+    // FEEDBACK VISUAL DE PRODUCAO OFFLINE
+    // =========================================
+
+    private GameObject offlineGainRoot;
+    private TMP_Text offlineGainText;
+    private CanvasGroup offlineGainCanvasGroup;
+    private bool offlineGainResolved;
+
+    /// <summary>
+    /// Mostra o ganho de gosma creditado ao voltar de um periodo offline.
+    /// Usa um filho "PopUpOfflineGain" da cena se existir (editavel no
+    /// editor); caso contrario cria um em runtime sob o PopupController.
+    /// </summary>
+    public void ShowOfflineGain(float amount)
+    {
+        if (amount < 1f)
+            return;
+
+        GameAudioManager.Instance?.PlayPurchase();
+        ResolveOfflineGain();
+
+        if (offlineGainRoot == null)
+            return;
+
+        if (offlineGainText != null)
+            offlineGainText.text = $"+{FurnitureShopUI.FormatCompact(amount)} gosma offline!";
+
+        offlineGainRoot.SetActive(true);
+        if (offlineGainCanvasGroup != null)
+            offlineGainCanvasGroup.alpha = 0f;
+
+        StartCoroutine(ShowOfflineGainRoutine());
+    }
+
+    private void ResolveOfflineGain()
+    {
+        if (offlineGainResolved)
+            return;
+        offlineGainResolved = true;
+
+        // Procura filho existente na cena (editavel pelo usuario).
+        Transform existing = transform.Find("PopUpOfflineGain");
+        if (existing != null)
+        {
+            offlineGainRoot = existing.gameObject;
+            offlineGainText = existing.GetComponentInChildren<TMP_Text>(true);
+            offlineGainCanvasGroup = existing.GetComponent<CanvasGroup>();
+            if (offlineGainCanvasGroup == null)
+                offlineGainCanvasGroup = existing.gameObject.AddComponent<CanvasGroup>();
+            return;
+        }
+
+        // Fallback: cria em runtime sob o PopupController.
+        offlineGainRoot = new GameObject("PopUpOfflineGain");
+        offlineGainRoot.transform.SetParent(transform, false);
+
+        var rect = offlineGainRoot.AddComponent<RectTransform>();
+        rect.anchorMin = new Vector2(0.5f, 0.5f);
+        rect.anchorMax = new Vector2(0.5f, 0.5f);
+        rect.pivot = new Vector2(0.5f, 0.5f);
+        rect.anchoredPosition = Vector2.zero;
+        rect.sizeDelta = new Vector2(720, 160);
+
+        offlineGainCanvasGroup = offlineGainRoot.AddComponent<CanvasGroup>();
+        offlineGainCanvasGroup.alpha = 0f;
+
+        var bgGo = new GameObject("BG");
+        bgGo.transform.SetParent(offlineGainRoot.transform, false);
+        var bgRect = bgGo.AddComponent<RectTransform>();
+        bgRect.anchorMin = Vector2.zero;
+        bgRect.anchorMax = Vector2.one;
+        bgRect.offsetMin = new Vector2(-20, -10);
+        bgRect.offsetMax = new Vector2(20, 10);
+        var bgImg = bgGo.AddComponent<Image>();
+        bgImg.color = new Color(0f, 0f, 0f, 0.55f);
+
+        var textGo = new GameObject("Text");
+        textGo.transform.SetParent(offlineGainRoot.transform, false);
+        var textRect = textGo.AddComponent<RectTransform>();
+        textRect.anchorMin = Vector2.zero;
+        textRect.anchorMax = Vector2.one;
+        textRect.offsetMin = Vector2.zero;
+        textRect.offsetMax = Vector2.zero;
+        offlineGainText = textGo.AddComponent<TextMeshProUGUI>();
+        offlineGainText.fontSize = 44;
+        offlineGainText.alignment = TextAlignmentOptions.Center;
+        offlineGainText.color = Color.white;
+        offlineGainText.outlineWidth = 0.2f;
+        offlineGainText.outlineColor = Color.black;
+
+        // Reusa a fonte de um TMP existente na cena.
+        var anyTmp = FindFirstObjectByType<TextMeshProUGUI>();
+        if (anyTmp != null)
+            offlineGainText.font = anyTmp.font;
+    }
+
+    private System.Collections.IEnumerator ShowOfflineGainRoutine()
+    {
+        if (offlineGainCanvasGroup == null)
+        {
+            yield return new UnityEngine.WaitForSecondsRealtime(2.5f);
+            if (offlineGainRoot != null)
+                offlineGainRoot.SetActive(false);
+            yield break;
+        }
+
+        float t = 0f;
+        while (t < 0.25f)
+        {
+            t += Time.unscaledDeltaTime;
+            offlineGainCanvasGroup.alpha = Mathf.Clamp01(t / 0.25f);
+            yield return null;
+        }
+        offlineGainCanvasGroup.alpha = 1f;
+
+        yield return new UnityEngine.WaitForSecondsRealtime(2.2f);
+
+        t = 0f;
+        while (t < 0.5f)
+        {
+            t += Time.unscaledDeltaTime;
+            offlineGainCanvasGroup.alpha = 1f - Mathf.Clamp01(t / 0.5f);
+            yield return null;
+        }
+        offlineGainCanvasGroup.alpha = 0f;
+        if (offlineGainRoot != null)
+            offlineGainRoot.SetActive(false);
+    }
 }

@@ -21,9 +21,18 @@ public class SaveData
     public float hygiene;
     public string euphoriaEndUtc;
 
-    // Progressao do comodo e moveis (GDD: comodo permanente, moveis resetam
-    // a cada nivel do comodo). Saves antigos iniciam no comodo Lv.1 com os
-    // moveis zerados, sem desbloqueios automaticos.
+    // Progressao por comodo (GDD): cada sala tem nivel proprio. O Quarto
+    // nasce no Lv.1; a Cozinha destranca no Quarto Lv.30 e o Banheiro na
+    // Cozinha Lv.30 (regra derivada dos niveis — saves antigos ja com o
+    // nivel atingido destrancam sozinhos ao carregar). Os moveis da sala
+    // resetam quando AQUELA sala sobe de nivel.
+    public int quartoLevel;
+    public int cozinhaLevel;
+    public int banheiroLevel;
+
+    // LEGADO: saves antigos gravavam o nivel do Quarto aqui. Migrado para
+    // quartoLevel no Normalize() e mantido em sincronia apenas para
+    // leitura de JSON antigo — nenhum codigo novo escreve nele.
     public int comodoLevel;
     public int bedLevel;
     public int wardrobeLevel;
@@ -108,6 +117,9 @@ public class SaveData
         fun = 0.5f;
         hygiene = 0.5f;
         euphoriaEndUtc = "";
+        quartoLevel = 1;
+        cozinhaLevel = 1;
+        banheiroLevel = 1;
         comodoLevel = 1;
         bedLevel = 0;
         wardrobeLevel = 0;
@@ -138,11 +150,18 @@ public class SaveData
     /// <summary>
     /// Corrige valores invalidos vindos de saves antigos ou editados a mao.
     /// O JsonUtility nao roda o construtor ao carregar campos ausentes, entao
-    /// comodoLevel pode vir 0 e precisa ser normalizado para 1.
+    /// os niveis podem vir 0 e precisam ser normalizados para 1. Migra tambem
+    /// o nivel legado do Quarto (comodoLevel) para quartoLevel.
     /// </summary>
     public void Normalize()
     {
-        comodoLevel = Math.Max(1, comodoLevel);
+        // Migracao do save legado: o nivel do Quarto vivia em comodoLevel.
+        if (quartoLevel < 1)
+            quartoLevel = comodoLevel;
+        quartoLevel = Math.Max(1, quartoLevel);
+        cozinhaLevel = Math.Max(1, cozinhaLevel);
+        banheiroLevel = Math.Max(1, banheiroLevel);
+        comodoLevel = quartoLevel;
         bedLevel = Math.Max(0, bedLevel);
         wardrobeLevel = Math.Max(0, wardrobeLevel);
         dresserLevel = Math.Max(0, dresserLevel);

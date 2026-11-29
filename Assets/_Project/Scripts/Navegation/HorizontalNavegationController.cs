@@ -38,6 +38,25 @@ public class HorizontalNavegationController : MonoBehaviour,
 
     private int currentPanelIndex;
 
+    /// <summary>Instancia unica (permite ler a sala atual sem referencia na cena).</summary>
+    public static HorizontalNavegationController Instance { get; private set; }
+
+    /// <summary>Sala em que o jogador esta. Sem instancia ativa, assume Quarto.</summary>
+    public static RoomKind CurrentRoom =>
+        Instance != null ? Instance.currentRoom : RoomKind.Quarto;
+
+    /// <summary>Dispara quando o jogador entra em outra sala (troca de comodo).</summary>
+    public static event Action<RoomKind> RoomChanged;
+
+    private RoomKind currentRoom = RoomKind.Quarto;
+    private RoomKind[] rooms = new RoomKind[0];
+
+    // Setas de navegacao: so aparecem quando ha sala alem do Quarto.
+    private Transform leftArrow;
+    private Transform rightArrow;
+    private bool arrowsResolved;
+    private FurnitureManager subscribedFurniture;
+
     private Vector2[] originalPanelPositions;
 
     private bool isTransitioning;
@@ -65,7 +84,30 @@ public class HorizontalNavegationController : MonoBehaviour,
 
     private void Awake()
     {
+        Instance = this;
         InitializeNavigation();
+    }
+
+    private void OnEnable()
+    {
+        // Setas reagem a destravamento de sala (Quarto Lv.30 etc.).
+        subscribedFurniture = FurnitureManager.Instance;
+        if (subscribedFurniture != null)
+            subscribedFurniture.StateChanged += RefreshArrowVisibility;
+        RefreshArrowVisibility();
+    }
+
+    private void OnDisable()
+    {
+        if (subscribedFurniture != null)
+            subscribedFurniture.StateChanged -= RefreshArrowVisibility;
+        subscribedFurniture = null;
+    }
+
+    private void OnDestroy()
+    {
+        if (Instance == this)
+            Instance = null;
     }
 
     private void Update()
@@ -95,6 +137,18 @@ public class HorizontalNavegationController : MonoBehaviour,
             0,
             navigationPanels.Length - 1
         );
+
+        // Mapeia cada painel para a sala que ele representa (nome na cena,
+        // ex.: "Room (Cozinha)"). Fallback pela ordem conhecida da MainScene.
+        rooms = new RoomKind[navigationPanels.Length];
+        for (int i = 0; i < navigationPanels.Length; i++)
+        {
+            string panelName = navigationPanels[i] != null
+                ? navigationPanels[i].name
+                : null;
+            rooms[i] = RoomKindFromName(panelName) ?? FallbackRoom(i);
+        }
+        currentRoom = RoomAt(currentPanelIndex);
 
         originalPanelPositions =
             new Vector2[navigationPanels.Length];
@@ -198,14 +252,9 @@ public class HorizontalNavegationController : MonoBehaviour,
             navigationPanels.Length <= 1)
             return;
 
-        int nextIndex = currentPanelIndex + direction;
-
-        // Navega��o circular.
-        if (nextIndex >= navigationPanels.Length)
-            nextIndex = 0;
-
-        if (nextIndex < 0)
-            nextIndex = navigationPanels.Length - 1;
+        // Sala trancada e pulada: a seta so leva a uma sala destrancada.
+        if (!TryGetTargetIndex(direction, out int nextIndex))
+            return;
 
         if (navigationPanels[currentPanelIndex] == null ||
             navigationPanels[nextIndex] == null)
@@ -285,6 +334,7 @@ public class HorizontalNavegationController : MonoBehaviour,
         nextPanel.anchoredPosition = nextStart;
 
         currentPanelIndex = nextIndex;
+        NotifyRoomChanged();
 
         if (edgeFadeController != null)
             edgeFadeController.HideAll();
@@ -348,7 +398,21 @@ public class HorizontalNavegationController : MonoBehaviour,
         int newDirection = currentDragX < 0f ? 1 : -1;
 
         if (newDirection != dragDirection)
-            PrepareDrag(newDirection);
+        {
+            // Sala trancada nessa direcao: solta o arrasto sem preparar
+            // nem mover nada (o commit nem chega a ser oferecido).
+            if (!TryGetTargetIndex(newDirection, out int targetIndex))
+            {
+                CancelDragPreparation();
+                dragDirection = 0;
+                return;
+            }
+
+            PrepareDrag(newDirection, targetIndex);
+        }
+
+        if (dragDirection == 0)
+            return;
 
         UpdateDragPositions();
     }
@@ -386,7 +450,7 @@ public class HorizontalNavegationController : MonoBehaviour,
     // DRAG PREPARATION
     // =========================================
 
-    private void PrepareDrag(int direction)
+    private void PrepareDrag(int direction, int targetIndex)
     {
         // Esconde o painel preparado no sentido anterior.
         if (dragDirection != 0 &&
@@ -403,14 +467,7 @@ public class HorizontalNavegationController : MonoBehaviour,
 
         dragDirection = direction;
 
-        dragNextIndex = currentPanelIndex + direction;
-
-        // Navega��o circular.
-        if (dragNextIndex >= navigationPanels.Length)
-            dragNextIndex = 0;
-
-        if (dragNextIndex < 0)
-            dragNextIndex = navigationPanels.Length - 1;
+        dragNextIndex = targetIndex;
 
         RectTransform nextPanel =
             navigationPanels[dragNextIndex];
@@ -556,6 +613,7 @@ public class HorizontalNavegationController : MonoBehaviour,
         {
             currentPanel.gameObject.SetActive(false);
             currentPanelIndex = dragNextIndex;
+            NotifyRoomChanged();
         }
         else
         {
@@ -691,6 +749,10 @@ public class HorizontalNavegationController : MonoBehaviour,
         if (index < 0 || index >= navigationPanels.Length)
             return;
 
+        // Sala trancada nao e restaurada (fluxo de anuncio): mantem a atual.
+        if (!IsRoomUnlockedIndex(index))
+            return;
+
         // Cancela qualquer transicao/swipe em andamento antes de restaurar.
         if (transitionCoroutine != null)
         {
@@ -718,10 +780,161 @@ public class HorizontalNavegationController : MonoBehaviour,
         }
 
         currentPanelIndex = index;
+        NotifyRoomChanged();
         if (target != null)
         {
             target.anchoredPosition = originalPanelPositions[index];
             target.gameObject.SetActive(true);
+        }
+
+        if (edgeFadeController != null)
+            edgeFadeController.HideAll();
+    }
+
+    // =========================================
+    // SALAS (COMODOS) E PORTAS TRANCADAS
+    // =========================================
+
+    /// <summary>
+    /// Mapeia o nome do painel ("Room (Quarto)", "Room (Cozinha)",
+    /// "Room (Banheiro)") para a sala. Null quando o nome nao casa.
+    /// </summary>
+    public static RoomKind? RoomKindFromName(string panelName)
+    {
+        if (string.IsNullOrEmpty(panelName))
+            return null;
+        if (panelName.Contains("Cozinha"))
+            return RoomKind.Cozinha;
+        if (panelName.Contains("Banheiro"))
+            return RoomKind.Banheiro;
+        if (panelName.Contains("Quarto"))
+            return RoomKind.Quarto;
+        return null;
+    }
+
+    /// <summary>Ordem conhecida da MainScene quando o nome nao ajuda.</summary>
+    private static RoomKind FallbackRoom(int index)
+    {
+        if (index == 1)
+            return (RoomKind)1;
+        if (index == 2)
+            return (RoomKind)2;
+        return RoomKind.Quarto;
+    }
+
+    private RoomKind RoomAt(int index)
+    {
+        if (rooms == null || index < 0 || index >= rooms.Length)
+            return RoomKind.Quarto;
+        return rooms[index];
+    }
+
+    /// <summary>
+    /// Procura, na direcao pedida, a proxima sala destrancada (a atual
+    /// sempre conta como acessivel). Retorna false quando nenhuma outra
+    /// sala da direcao esta liberada — seta e arrasto ficam sem efeito.
+    /// </summary>
+    private bool TryGetTargetIndex(int direction, out int index)
+    {
+        index = currentPanelIndex;
+
+        if (navigationPanels == null || navigationPanels.Length <= 1)
+            return false;
+
+        int candidate = currentPanelIndex;
+        for (int steps = 0; steps < navigationPanels.Length - 1; steps++)
+        {
+            candidate += direction;
+            if (candidate >= navigationPanels.Length)
+                candidate = 0;
+            if (candidate < 0)
+                candidate = navigationPanels.Length - 1;
+
+            if (IsRoomUnlockedIndex(candidate))
+            {
+                index = candidate;
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    /// <summary>O indice aponta para uma sala destrancada?</summary>
+    private bool IsRoomUnlockedIndex(int index)
+    {
+        if (navigationPanels == null ||
+            index < 0 ||
+            index >= navigationPanels.Length ||
+            navigationPanels[index] == null)
+            return false;
+
+        // A sala em que o jogador esta sempre conta como acessivel.
+        if (index == currentPanelIndex)
+            return true;
+
+        return FurnitureManager.Instance.IsRoomUnlocked(RoomAt(index));
+    }
+
+    /// <summary>Confirma a troca de sala para a HUD e o clique-base.</summary>
+    private void NotifyRoomChanged()
+    {
+        RoomKind room = RoomAt(currentPanelIndex);
+        if (room == currentRoom)
+            return;
+        currentRoom = room;
+        RoomChanged?.Invoke(room);
+    }
+
+    /// <summary>
+    /// LeftArrowBtt/RightArrowBtt so aparecem quando ha uma sala alem do
+    /// Quarto para trocar (Cozinha/Banheiro destrancados). Com apenas o
+    /// Quarto nao ha para onde navegar e os dois botoes somem.
+    /// </summary>
+    private void RefreshArrowVisibility()
+    {
+        if (navigationArrows == null)
+            return;
+
+        if (!arrowsResolved)
+        {
+            arrowsResolved = true;
+            // As setas sao filhas diretas do HUD (navigationArrows).
+            leftArrow = navigationArrows.Find("LeftArrowBtt");
+            rightArrow = navigationArrows.Find("RightArrowBtt");
+        }
+
+        FurnitureManager furniture = FurnitureManager.Instance;
+        bool anyRoomBeyondQuarto = furniture != null &&
+            (furniture.IsRoomUnlocked(RoomKind.Cozinha) ||
+             furniture.IsRoomUnlocked(RoomKind.Banheiro));
+
+        if (leftArrow != null)
+            leftArrow.gameObject.SetActive(anyRoomBeyondQuarto);
+        if (rightArrow != null)
+            rightArrow.gameObject.SetActive(anyRoomBeyondQuarto);
+    }
+
+    /// <summary>Devolve tudo ao lugar quando a sala da direcao esta trancada.</summary>
+    private void CancelDragPreparation()
+    {
+        if (dragDirection != 0 &&
+            dragNextIndex >= 0 &&
+            dragNextIndex < navigationPanels.Length &&
+            navigationPanels[dragNextIndex] != null)
+        {
+            RectTransform prepared = navigationPanels[dragNextIndex];
+            prepared.anchoredPosition = originalPanelPositions[dragNextIndex];
+            prepared.gameObject.SetActive(false);
+        }
+
+        if (navigationPanels != null &&
+            currentPanelIndex >= 0 &&
+            currentPanelIndex < navigationPanels.Length &&
+            navigationPanels[currentPanelIndex] != null)
+        {
+            navigationPanels[currentPanelIndex].anchoredPosition =
+                originalPanelPositions[currentPanelIndex];
         }
 
         if (edgeFadeController != null)

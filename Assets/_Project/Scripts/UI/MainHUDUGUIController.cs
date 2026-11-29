@@ -65,7 +65,6 @@ public class MainHUDUGUIController : MonoBehaviour
 
     // ---- estado interno ----
     private int _level = 1;
-    private float _levelProgress;
     private bool _euphoriaActive;
     private bool _temporaryEuphoriaVisual;
     private bool _multiplierTextVisible;
@@ -105,6 +104,9 @@ public class MainHUDUGUIController : MonoBehaviour
         if (_furniture != null)
             _furniture.StateChanged += HandleStateChanged;
 
+        // Troca de sala muda o nivel/custo mostrados no topo.
+        HorizontalNavegationController.RoomChanged += HandleRoomChanged;
+
         if (GameAudioManager.Instance != null)
         {
             GameAudioManager.Instance.SfxMuteChanged += HandleSfxMuteChanged;
@@ -125,6 +127,7 @@ public class MainHUDUGUIController : MonoBehaviour
         _subscribedSaveManager = null;
         if (_furniture != null)
             _furniture.StateChanged -= HandleStateChanged;
+        HorizontalNavegationController.RoomChanged -= HandleRoomChanged;
         if (GameAudioManager.Instance != null)
         {
             GameAudioManager.Instance.SfxMuteChanged -= HandleSfxMuteChanged;
@@ -214,8 +217,10 @@ public class MainHUDUGUIController : MonoBehaviour
             hygieneCockroaches = FindFirstObjectByType<HygieneCockroachManager>();
 
         _furniture = FurnitureManager.Instance;
+        // Include: as salas 2/3 nascem inativas (navegacao) e tambem precisam
+        // de refresh quando a HUD puxar o estado.
         _roomControllers = FindObjectsByType<RoomController>(
-            FindObjectsInactive.Exclude, FindObjectsSortMode.None);
+            FindObjectsInactive.Include, FindObjectsSortMode.None);
 
         // Clique na slime: prefere o ClickButton invisível (área menor que a
         // imagem, que é imensa). O RawImage do mesmo painel fica com raycast
@@ -336,6 +341,13 @@ public class MainHUDUGUIController : MonoBehaviour
             PullFromManager();
     }
 
+    private void HandleRoomChanged(RoomKind room)
+    {
+        // O topo passa a mostrar o nivel/custo da sala recem-aberta.
+        if (isActiveAndEnabled)
+            PullFromManager();
+    }
+
     private void HandleSaveDataChanged(SaveData data)
     {
         if (isActiveAndEnabled)
@@ -367,13 +379,10 @@ public class MainHUDUGUIController : MonoBehaviour
 
         if (_furniture != null)
         {
-            // A barra do topo acompanha o nivel do Comodo (GDD) e o
-            // progresso de gosma para o proximo nivel.
-            _level = _furniture.ComodoLevel;
-            float nextCost = _furniture.ComodoUpgradeCost();
-            _levelProgress = nextCost <= 0f
-                ? 1f
-                : Mathf.Clamp01(slimeManager.Goo / nextCost);
+            // A barra do topo acompanha o nivel da sala ATUAL em que o
+            // jogador esta (GDD: clique-base = nivel do comodo).
+            RoomKind room = HorizontalNavegationController.CurrentRoom;
+            _level = _furniture.RoomLevel(room);
         }
         else if (save != null)
         {
@@ -398,11 +407,12 @@ public class MainHUDUGUIController : MonoBehaviour
         if (hygieneCockroaches != null)
             hygieneCockroaches.Refresh();
 
+        // Cada sala reaprende a propria barra com o progresso do SEU comodo.
         foreach (var rc in _roomControllers)
         {
             if (rc == null)
                 continue;
-            rc.SetLevelProgress(_levelProgress);
+            rc.RefreshLevelBar();
         }
 
         RefreshEuphoria();
@@ -492,7 +502,26 @@ public class MainHUDUGUIController : MonoBehaviour
             slimeManager.RegisterClick();
             PullFromManager();
         }
+        PlaySlimeHit();
         GameAudioManager.Instance?.PlaySlime();
+    }
+
+    /// <summary>
+    /// Toca a animacao de hit do slime a cada clique. O graph nao tem
+    /// parametros, entao o Play e feito pelo hash do nome do estado
+    /// ("Take Damage"), com normalizeTime 0 para reiniciar mesmo se ja
+    /// estiver tocando. A transicao de saida do estado vai para o Idle
+    /// de descanso (corrigido no Slime.controller), nunca para a cadeia
+    /// que leva ao Die.
+    /// </summary>
+    private void PlaySlimeHit()
+    {
+        if (slimeRoot == null)
+            return;
+        Animator animator = slimeRoot.GetComponentInChildren<Animator>();
+        if (animator == null)
+            return;
+        animator.Play(Animator.StringToHash("Take Damage"), 0, 0f);
     }
 
     // =========================================

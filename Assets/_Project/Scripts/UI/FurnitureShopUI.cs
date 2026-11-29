@@ -127,7 +127,8 @@ public class FurnitureShopUI
         if (furniture == null || roomTitle == null)
             return;
 
-        int comodo = furniture.ComodoLevel;
+        int comodo = furniture.RoomLevel(
+            HorizontalNavegationController.CurrentRoom);
         roomTitle.text = $"Cômodo — Nv {comodo}";
         roomLine.text = $"Clique-base: {FormatGoo(BaseClickValue())} gosma por clique";
 
@@ -147,7 +148,8 @@ public class FurnitureShopUI
             ? $"Próximo desbloqueio: {nextUnlock} (Cômodo Lv.{nextLevel})"
             : "Todos os móveis já foram desbloqueados";
 
-        float cost = furniture.ComodoUpgradeCost();
+        float cost = furniture.ComodoUpgradeCost(
+            HorizontalNavegationController.CurrentRoom);
         if (cost < 0f)
         {
             roomCost.text = "Nível máximo!";
@@ -156,9 +158,9 @@ public class FurnitureShopUI
         }
         else
         {
-            roomCost.text = $"Custo do próximo nível: {FormatGoo(cost)} gosma";
+            roomCost.text = $"Custo do próximo nível: {FormatCompact(cost)} gosma";
             bool affordable = GooNow >= cost;
-            roomButton.text = affordable ? "Evoluir cômodo" : $"Faltam {FormatGoo(cost - GooNow)}";
+            roomButton.text = affordable ? "Evoluir cômodo" : $"Faltam {FormatCompact(cost - GooNow)}";
             roomButton.SetEnabled(affordable);
         }
     }
@@ -168,11 +170,12 @@ public class FurnitureShopUI
         if (furniture == null || confirm == null)
             return;
 
-        float cost = furniture.ComodoUpgradeCost();
+        RoomKind room = HorizontalNavegationController.CurrentRoom;
+        float cost = furniture.ComodoUpgradeCost(room);
         if (cost < 0f)
             return;
 
-        int next = furniture.ComodoLevel + 1;
+        int next = furniture.RoomLevel(room) + 1;
         string unlockNote = "";
         foreach (FurnitureKind kind in System.Enum.GetValues(typeof(FurnitureKind)))
         {
@@ -182,11 +185,11 @@ public class FurnitureShopUI
 
         confirm.Show(
             $"Evoluir o Cômodo para o Nv {next}?",
-            $"Custo: {FormatGoo(cost)} gosma.{unlockNote}\n\n⚠️ Os níveis dos móveis serão zerados.",
+            $"Custo: {FormatCompact(cost)} gosma.{unlockNote}\n\n⚠️ Os níveis dos móveis serão zerados.",
             "Evoluir",
             () =>
             {
-                if (furniture.TryUpgradeComodo() && playBuy != null)
+                if (furniture.TryUpgradeComodo(room) && playBuy != null)
                     playBuy();
                 UpdateStates();
             });
@@ -272,7 +275,7 @@ public class FurnitureShopUI
             return;
         }
 
-        card.price.text = $"Custo: {FormatGoo(cost)} gosma";
+        card.price.text = $"Custo: {FormatCompact(cost)} gosma";
         if (GooNow >= cost)
         {
             card.buy.text = "Evoluir";
@@ -298,7 +301,7 @@ public class FurnitureShopUI
         int next = furniture.FurnitureLevel(kind) + 1;
         confirm.Show(
             $"Evoluir {name}?",
-            $"Passar para o Nv {next} por {FormatGoo(cost)} gosma?",
+            $"Passar para o Nv {next} por {FormatCompact(cost)} gosma?",
             "Evoluir",
             () =>
             {
@@ -436,8 +439,10 @@ public class FurnitureShopUI
     private float BaseClickValue()
     {
         float baseClick = slime != null ? slime.BaseGooPerClick : 1f;
-        // Walkman (sticker) soma no clique-base do Comodo, como no clique real.
-        return baseClick * (furniture != null ? furniture.ComodoLevel : 1f)
+        // Walkman (sticker) soma no clique-base do comodo, como no clique real.
+        return baseClick * (furniture != null
+                ? furniture.RoomLevel(HorizontalNavegationController.CurrentRoom)
+                : 1f)
             * (1f + StickerManager.ClickBaseBonusFraction);
     }
 

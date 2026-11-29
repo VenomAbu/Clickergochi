@@ -407,10 +407,11 @@ public class MainHUDController : MonoBehaviour
         SaveData save = saveManager != null ? saveManager.GetSaveData() : null;
         if (_furniture != null)
         {
-            // A barra do topo acompanha o nivel do Comodo (GDD) e o
-            // progresso de gosma para o proximo nivel.
-            level = _furniture.ComodoLevel;
-            float nextCost = _furniture.ComodoUpgradeCost();
+            // A barra do topo acompanha o nivel da sala atual (GDD) e o
+            // progresso de gosma para o proximo nivel daquela sala.
+            RoomKind room = HorizontalNavegationController.CurrentRoom;
+            level = _furniture.RoomLevel(room);
+            float nextCost = _furniture.ComodoUpgradeCost(room);
             levelProgress = nextCost <= 0f
                 ? 1f
                 : Mathf.Clamp01(slimeManager.Goo / nextCost);

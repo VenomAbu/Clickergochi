@@ -17,14 +17,31 @@ public enum FurnitureKind
 }
 
 /// <summary>
-/// Progressao de Comodo e Moveis conforme o GDD:
-/// - O Comodo e permanente e evolui custando Gosma (1000 * 2^(alvo-2)).
-/// - A Cama desbloqueia no Comodo Lv.2, o Guarda-roupas no Lv.5 e a Comoda no Lv.10.
-/// - A cada nivel do Comodo todos os moveis resetam para 0; em troca o nivel
-///   maximo de cada movel desbloqueado sobe +5 (teto 100).
+/// Comodos do jogo. A ordem dos membros casa com a ordem de
+/// HorizontalNavegationController.navigationPanels na MainScene:
+/// [0] Room (Quarto), [1] Room (Cozinha), [2] Room (Banheiro).
+/// </summary>
+public enum RoomKind
+{
+    Quarto,
+    Cozinha,
+    Banheiro
+}
+
+/// <summary>
+/// Progressao de Comodos e Moveis conforme o GDD:
+/// - Cada comodo (Quarto/Cozinha/Banheiro) tem nivel proprio e evolui
+///   custando Gosma (1000 * 2^(alvo-2)). O Quarto nasce liberado; a
+///   Cozinha destranca no Quarto Lv.30 e o Banheiro na Cozinha Lv.30.
+/// - A Cama desbloqueia no Quarto Lv.2, o Guarda-roupas no Lv.5 e a Comoda
+///   no Lv.10 — os demais moveis seguem a mesma tabela no nivel DA SALA.
+/// - A cada nivel de um comodo, apenas os moveis DAQUELA comodo resetam
+///   para 0; em troca o nivel maximo de cada movel desbloqueado sobe +5
+///   (teto 100).
 /// - Custo do movel: Teto(base * 1.40^(nivel-1)); bases 5 / 42 / 1185.
-/// - Efeitos: Cama gera Gosma/s, Guarda-roupas da bonus % por clique e a
-///   Comoda da chance de critico (critico = clique-base * 5).
+/// - Efeitos: moveis de gosma/s (Cama/Vaso/Geladeira) e bonus de clique
+///   (Guarda-roupas/Banheira/Microondas) e critico (Comoda/Pia/Mesa) somam
+///   entre salas destrancadas; moveis de sala trancada valem 0.
 /// - A Cama produz com o jogo aberto e liquida o tempo com o app fechado
 ///   ao voltar, via relogio AFK em UTC (teto/eficiencia no Inspector).
 /// </summary>
@@ -54,10 +71,14 @@ public class FurnitureManager : MonoBehaviour
     [Header("Comodo")]
     [Tooltip("Nivel inicial do comodo em saves novos. Antigos iniciam em 1.")]
     [SerializeField, Min(1)] private int startComodoLevel = 1;
-    [Tooltip("Nivel maximo do comodo (GDD usa tabelas ate o Lv.100).")]
+    [Tooltip("Nivel maximo de cada comodo (GDD usa tabelas ate o Lv.100).")]
     [SerializeField, Min(1)] private int maxComodoLevel = 100;
     [Tooltip("Custo do avanco para o Comodo Lv.2. Custo = base * 2^(alvo-2).")]
     [SerializeField, Min(1f)] private float comodoBaseCost = 1000f;
+    [Tooltip("Nivel do Quarto que destranca a Cozinha (GDD: novo comodo no Lv.30).")]
+    [SerializeField, Min(1)] private int cozinhaUnlockLevel = 30;
+    [Tooltip("Nivel da Cozinha que destranca o Banheiro (GDD: novo comodo no Lv.30).")]
+    [SerializeField, Min(1)] private int banheiroUnlockLevel = 30;
 
     [Header("Moveis")]
     [Tooltip("Nivel maximo de cada movel (GDD: teto 100).")]
@@ -94,7 +115,15 @@ public class FurnitureManager : MonoBehaviour
     private static readonly float[] BaseCosts =
         { 5f, 42f, 1185f, 5f, 42f, 1185f, 5f, 42f, 1185f };
 
-    public int ComodoLevel => Mathf.Max(1, Save()?.comodoLevel ?? startComodoLevel);
+    // Um por RoomKind (ordinal Quarto/Cozinha/Banheiro): o movel que produz
+    // gosma/s, o que da bonus de clique e o de critico daquela sala.
+    private static readonly FurnitureKind[] RoomGooKinds =
+        { FurnitureKind.Bed, FurnitureKind.Geladeira, FurnitureKind.Vaso };
+    private static readonly FurnitureKind[] RoomClickKinds =
+        { FurnitureKind.Wardrobe, FurnitureKind.Microondas, FurnitureKind.Banheira };
+    private static readonly FurnitureKind[] RoomCritKinds =
+        { FurnitureKind.Dresser, FurnitureKind.Mesa, FurnitureKind.Pia };
+
     public int MaxComodoLevel => maxComodoLevel;
     public float CritMultiplier => critMultiplier;
 
@@ -111,11 +140,12 @@ public class FurnitureManager : MonoBehaviour
     private void OnEnable()
     {
         SubscribeToSystems();
-        // Garante o default do comodo mesmo antes do primeiro acesso.
+        // Garante o default do Quarto mesmo antes do primeiro acesso.
         SaveData data = Save();
-        if (data != null && data.comodoLevel < 1)
+        if (data != null && data.quartoLevel < 1)
         {
-            data.comodoLevel = Mathf.Max(1, startComodoLevel);
+            data.quartoLevel = Mathf.Max(1, startComodoLevel);
+            data.comodoLevel = data.quartoLevel;
             SaveManager.Instance?.RequestSave();
         }
     }
@@ -145,6 +175,14 @@ public class FurnitureManager : MonoBehaviour
         {
             ApplyOfflineProduction();
         }
+    }
+
+    private void OnApplicationQuit()
+    {
+        // Seguranca extra para saida limpa: credita o acumulado pendente e
+        // persiste, mesmo que OnApplicationPause nao tenha disparado.
+        FlushPendingProduction();
+        SaveManager.Instance?.Save();
     }
 
     private void SubscribeToSystems()
@@ -177,12 +215,89 @@ public class FurnitureManager : MonoBehaviour
         return manager != null ? manager.GetSaveData() : null;
     }
 
-    // ---- Comodo ----
+    // ---- Comodos (por sala) ----
 
-    /// <summary>Custo para avancar do nivel atual (sem descontos de comida). -1 se maximo.</summary>
-    public float ComodoUpgradeCostBase()
+    /// <summary>Nivel da sala. Saves antigos usam o campo legado do Quarto.</summary>
+    public int RoomLevel(RoomKind room)
     {
-        int next = ComodoLevel + 1;
+        SaveData data = Save();
+        if (data == null)
+            return startComodoLevel;
+
+        switch (room)
+        {
+            case RoomKind.Cozinha: return Mathf.Max(1, data.cozinhaLevel);
+            case RoomKind.Banheiro: return Mathf.Max(1, data.banheiroLevel);
+            default: return Mathf.Max(1, data.quartoLevel);
+        }
+    }
+
+    /// <summary>
+    /// Sala destrancada? O Quarto nasce liberado; a Cozinha abre no Quarto
+    /// Lv.30 e o Banheiro na Cozinha Lv.30. A regra e derivada dos niveis,
+    /// entao saves antigos que ja atingiram o nivel destrancam sozinhos.
+    /// </summary>
+    public bool IsRoomUnlocked(RoomKind room)
+    {
+        switch (room)
+        {
+            case RoomKind.Cozinha:
+                return RoomLevel(RoomKind.Quarto) >= cozinhaUnlockLevel;
+            case RoomKind.Banheiro:
+                return RoomLevel(RoomKind.Cozinha) >= banheiroUnlockLevel;
+            default:
+                return true;
+        }
+    }
+
+    /// <summary>Sala que precisa chegar ao nivel exigido para destrancar a dada.</summary>
+    public RoomKind UnlockRequirementRoom(RoomKind room)
+    {
+        switch (room)
+        {
+            case RoomKind.Cozinha: return RoomKind.Quarto;
+            case RoomKind.Banheiro: return RoomKind.Cozinha;
+            default: return RoomKind.Quarto;
+        }
+    }
+
+    /// <summary>Nivel exigido na sala requisito para destrancar (0 se nao tem).</summary>
+    public int UnlockRequirementLevel(RoomKind room)
+    {
+        switch (room)
+        {
+            case RoomKind.Cozinha: return cozinhaUnlockLevel;
+            case RoomKind.Banheiro: return banheiroUnlockLevel;
+            default: return 0;
+        }
+    }
+
+    /// <summary>Nome em PT-BR do comodo.</summary>
+    public static string RoomName(RoomKind room)
+    {
+        switch (room)
+        {
+            case RoomKind.Cozinha: return "Cozinha";
+            case RoomKind.Banheiro: return "Banheiro";
+            default: return "Quarto";
+        }
+    }
+
+    /// <summary>Sala dona do movel (os tres primeiros do enum = Quarto).</summary>
+    public static RoomKind RoomOf(FurnitureKind kind)
+    {
+        int index = (int)kind;
+        if (index <= (int)FurnitureKind.Dresser)
+            return RoomKind.Quarto;
+        if (index <= (int)FurnitureKind.Pia)
+            return RoomKind.Banheiro;
+        return RoomKind.Cozinha;
+    }
+
+    /// <summary>Custo para avancar o nivel da sala (sem descontos). -1 se maximo.</summary>
+    public float ComodoUpgradeCostBase(RoomKind room)
+    {
+        int next = RoomLevel(room) + 1;
         if (next > maxComodoLevel)
             return -1f;
         return comodoBaseCost * Mathf.Pow(2f, next - 2);
@@ -192,9 +307,9 @@ public class FurnitureManager : MonoBehaviour
     /// Custo para avancar, ja com o desconto pendente do Milk-shake
     /// (descontos nao acumulam; apenas um vale por aprimoramento). -1 se maximo.
     /// </summary>
-    public float ComodoUpgradeCost()
+    public float ComodoUpgradeCost(RoomKind room)
     {
-        float baseCost = ComodoUpgradeCostBase();
+        float baseCost = ComodoUpgradeCostBase(room);
         if (baseCost < 0f)
             return -1f;
         FoodBonusManager food = FoodBonusManager.Instance;
@@ -209,22 +324,31 @@ public class FurnitureManager : MonoBehaviour
     /// <summary>Nivel do comodo que desbloqueia o movel (2, 5 ou 10).</summary>
     public int UnlockLevel(FurnitureKind kind) => UnlockLevels[(int)kind];
 
-    public bool IsUnlocked(FurnitureKind kind) => ComodoLevel >= UnlockLevel(kind);
+    /// <summary>Movel liberado: sala destrancada e nivel da sala no minimo o unlock.</summary>
+    public bool IsUnlocked(FurnitureKind kind)
+    {
+        RoomKind room = RoomOf(kind);
+        return IsRoomUnlocked(room) && RoomLevel(room) >= UnlockLevel(kind);
+    }
 
-    /// <summary>Proximo nivel do comodo ainda sem desbloqueio, ou -1 se ja liberado.</summary>
+    /// <summary>Proximo nivel do comodo que desbloqueia o movel, ou -1 se ja liberado.</summary>
     public int NextUnlockComodoLevel(FurnitureKind kind)
     {
         int unlock = UnlockLevel(kind);
-        return ComodoLevel < unlock ? unlock : -1;
+        return RoomLevel(RoomOf(kind)) < unlock ? unlock : -1;
     }
 
     /// <summary>
-    /// Evolui o comodo. Zera os niveis dos moveis (reset do GDD) e desbloqueia
-    /// os moveis do novo nivel. Retorna false se nao houver saldo/maximo.
+    /// Evolui o nivel da sala. Zera APENAS os moveis daquela sala (reset por
+    /// comodo do GDD) e libera os moveis do novo nivel. Retorna false se a
+    /// sala estiver trancada, no maximo ou sem saldo.
     /// </summary>
-    public bool TryUpgradeComodo()
+    public bool TryUpgradeComodo(RoomKind room)
     {
-        float cost = ComodoUpgradeCost();
+        if (!IsRoomUnlocked(room))
+            return false;
+
+        float cost = ComodoUpgradeCost(room);
         if (cost < 0f)
             return false;
 
@@ -236,17 +360,21 @@ public class FurnitureManager : MonoBehaviour
         if (data == null)
             return false;
 
-        data.comodoLevel = Mathf.Min(maxComodoLevel, data.comodoLevel + 1);
-        // Reset de moveis: todos os niveis voltam a zero a cada avanco do comodo.
-        data.bedLevel = 0;
-        data.wardrobeLevel = 0;
-        data.dresserLevel = 0;
-        data.vasoLevel = 0;
-        data.banheiraLevel = 0;
-        data.piaLevel = 0;
-        data.geladeiraLevel = 0;
-        data.microondasLevel = 0;
-        data.mesaLevel = 0;
+        switch (room)
+        {
+            case RoomKind.Cozinha:
+                data.cozinhaLevel = Mathf.Min(maxComodoLevel, data.cozinhaLevel + 1);
+                break;
+            case RoomKind.Banheiro:
+                data.banheiroLevel = Mathf.Min(maxComodoLevel, data.banheiroLevel + 1);
+                break;
+            default:
+                data.quartoLevel = Mathf.Min(maxComodoLevel, data.quartoLevel + 1);
+                data.comodoLevel = data.quartoLevel; // mantem o campo legado em dia
+                break;
+        }
+
+        ResetRoomFurniture(room, data);
 
         // Desconto do Milk-shake e consumido nesta compra.
         FoodBonusManager.Instance.TakeComodoDiscount();
@@ -254,6 +382,29 @@ public class FurnitureManager : MonoBehaviour
         SaveManager.Instance?.RequestSave();
         StateChanged?.Invoke();
         return true;
+    }
+
+    /// <summary>Reset por comodo: somente os moveis da sala evoluida voltam a 0.</summary>
+    private static void ResetRoomFurniture(RoomKind room, SaveData data)
+    {
+        switch (room)
+        {
+            case RoomKind.Cozinha:
+                data.geladeiraLevel = 0;
+                data.microondasLevel = 0;
+                data.mesaLevel = 0;
+                break;
+            case RoomKind.Banheiro:
+                data.vasoLevel = 0;
+                data.banheiraLevel = 0;
+                data.piaLevel = 0;
+                break;
+            default:
+                data.bedLevel = 0;
+                data.wardrobeLevel = 0;
+                data.dresserLevel = 0;
+                break;
+        }
     }
 
     // ---- Moveis ----
@@ -278,12 +429,13 @@ public class FurnitureManager : MonoBehaviour
         }
     }
 
-    /// <summary>Nivel maximo do movel no comodo atual. 0 se ainda bloqueado.</summary>
+    /// <summary>Nivel maximo do movel no nivel da sala dele. 0 se bloqueado.</summary>
     public int FurnitureMaxLevel(FurnitureKind kind)
     {
         if (!IsUnlocked(kind))
             return 0;
-        return Mathf.Min(furnitureLevelCap, (ComodoLevel - UnlockLevel(kind) + 1) * maxLevelGainPerComodo);
+        return Mathf.Min(furnitureLevelCap,
+            (RoomLevel(RoomOf(kind)) - UnlockLevel(kind) + 1) * maxLevelGainPerComodo);
     }
 
     /// <summary>Custo do proximo nivel. -1 se bloqueado ou no maximo.</summary>
@@ -341,6 +493,21 @@ public class FurnitureManager : MonoBehaviour
 
     // ---- Efeitos ----
 
+    /// <summary>
+    /// Taxa AFK base (gosma/s) sem multiplicadores de comida/sticker/euforia,
+    /// usada por efeitos como "gosma equivalente a X minutos de AFK".
+    /// </summary>
+    public float BaseAfkGooPerSecond
+    {
+        get
+        {
+            float rate = 0f;
+            for (int i = 0; i < RoomGooKinds.Length; i++)
+                rate += BedGooRate(FurnitureLevelIfRoomUnlocked(RoomGooKinds[i]));
+            return rate;
+        }
+    }
+
     /// <summary>Gosma por segundo produzida pela Cama no nivel atual.</summary>
     public static float BedGooRate(int level) => level <= 0 ? 0f : 5f * Mathf.Pow(2f, level - 1);
 
@@ -354,10 +521,11 @@ public class FurnitureManager : MonoBehaviour
         get
         {
             // Cama do quarto + Vaso/Geladeira tem o mesmo efeito de gosma/s.
-            float rate = (BedGooRate(FurnitureLevel(FurnitureKind.Bed))
-                + BedGooRate(FurnitureLevel(FurnitureKind.Vaso))
-                + BedGooRate(FurnitureLevel(FurnitureKind.Geladeira)))
-                * (1f + FoodBonusManager.Instance.AfkBonusFraction)
+            // Moveis de sala trancada valem 0; as salas destrancadas somam.
+            float rate = 0f;
+            for (int i = 0; i < RoomGooKinds.Length; i++)
+                rate += RoomGooPerSecond((RoomKind)i);
+            rate *= (1f + FoodBonusManager.Instance.AfkBonusFraction)
                 * (1f + StickerManager.AfkGooBonusFraction);
 
             SlimeManager slime = SlimeManager.Instance;
@@ -368,21 +536,41 @@ public class FurnitureManager : MonoBehaviour
         }
     }
 
-    /// <summary>Bonus fracionario do Guarda-roupas (0.20 = +20%). GDD: 100*(1.2^n - 1)%.</summary>
+    /// <summary>Bonus fracionario do Guarda-roupas (0.20 = +20%). GDD: 100*(1.2^n - 1)%.
+    /// Os niveis dos moveis de clique SOMAM entre salas destrancadas (E).</summary>
     public static float WardrobeBonusAt(int level) => level <= 0 ? 0f : Mathf.Pow(1.2f, level) - 1f;
 
     public float WardrobeBonusFraction => WardrobeBonusAt(
-        FurnitureLevel(FurnitureKind.Wardrobe) +
-        FurnitureLevel(FurnitureKind.Banheira) +
-        FurnitureLevel(FurnitureKind.Microondas));
+        FurnitureLevelIfRoomUnlocked(FurnitureKind.Wardrobe) +
+        FurnitureLevelIfRoomUnlocked(FurnitureKind.Banheira) +
+        FurnitureLevelIfRoomUnlocked(FurnitureKind.Microondas));
 
-    /// <summary>Chance de critico da Comoda (0.35% por nivel; 35% no Lv.100).</summary>
+    /// <summary>Chance de critico da Comoda (0.35% por nivel; 35% no Lv.100).
+    /// Os niveis dos moveis de critico SOMAM entre salas destrancadas.</summary>
     public static float DresserCritChanceAt(int level) => Mathf.Clamp01(level * 0.0035f);
 
     public float DresserCritChance => DresserCritChanceAt(
-        FurnitureLevel(FurnitureKind.Dresser) +
-        FurnitureLevel(FurnitureKind.Pia) +
-        FurnitureLevel(FurnitureKind.Mesa));
+        FurnitureLevelIfRoomUnlocked(FurnitureKind.Dresser) +
+        FurnitureLevelIfRoomUnlocked(FurnitureKind.Pia) +
+        FurnitureLevelIfRoomUnlocked(FurnitureKind.Mesa));
+
+    /// <summary>Nivel do movel contando apenas se a sala dele esta destrancada.</summary>
+    private int FurnitureLevelIfRoomUnlocked(FurnitureKind kind)
+        => IsRoomUnlocked(RoomOf(kind)) ? FurnitureLevel(kind) : 0;
+
+    // ---- Buffs por sala (consultados pelo RoomController) ----
+
+    /// <summary>Gosma/s que a sala produz sozinha (0 se a sala estiver trancada).</summary>
+    public float RoomGooPerSecond(RoomKind room)
+        => BedGooRate(FurnitureLevelIfRoomUnlocked(RoomGooKinds[(int)room]));
+
+    /// <summary>Bonus de clique que a sala da sozinha (0 se trancada).</summary>
+    public float RoomWardrobeBonus(RoomKind room)
+        => WardrobeBonusAt(FurnitureLevelIfRoomUnlocked(RoomClickKinds[(int)room]));
+
+    /// <summary>Chance de critico que a sala da sozinha (0 se trancada).</summary>
+    public float RoomCritChance(RoomKind room)
+        => DresserCritChanceAt(FurnitureLevelIfRoomUnlocked(RoomCritKinds[(int)room]));
 
     // ---- Producao da Cama ----
 
@@ -465,7 +653,7 @@ public class FurnitureManager : MonoBehaviour
             return;
         }
 
-        CreditOffline(data, (float)(DateTime.UtcNow - baselineUtc).TotalSeconds);
+        CreditOffline(data, (float)(DateTime.UtcNow - baselineUtc).TotalSeconds, true);
     }
 
     /// <summary>
@@ -473,8 +661,18 @@ public class FurnitureManager : MonoBehaviour
     /// realinha o relogio AFK para o instante atual. Cama zerada nao credita
     /// (saves antigos / comodo novo), apenas atualiza o relogio.
     /// </summary>
-    private void CreditOffline(SaveData data, float gapSeconds)
+    private void CreditOffline(SaveData data, float gapSeconds, bool showFeedback = false)
     {
+        // Remove buffs expirados antes de calcular a taxa, para nao creditar
+        // (mesmo parcialmente) buffs que ja terminaram durante o gap.
+        bool pruned = FoodBonusManager.Instance != null
+            && FoodBonusManager.Instance.PruneExpired();
+        if (pruned)
+        {
+            SaveManager.Instance?.RequestSave();
+            StateChanged?.Invoke();
+        }
+
         float elapsed = Mathf.Max(0f, gapSeconds);
         if (maxOfflineHours > 0f)
             elapsed = Mathf.Min(elapsed, maxOfflineHours * 3600f);
@@ -484,6 +682,7 @@ public class FurnitureManager : MonoBehaviour
         // Relogio primeiro: mesmo sem credito, o proximo exame comeca do agora.
         data.lastAfkUtc = FormatUtc(DateTime.UtcNow);
         bedAccumulator = 0f;
+        bedSecondsSinceSave = 0f;
 
         if (amount <= 0f)
             return;
@@ -495,6 +694,9 @@ public class FurnitureManager : MonoBehaviour
         slime.AddGooPassive(amount);
         SaveManager.Instance?.RequestSave();
         Debug.Log($"[FurnitureManager] Gosma offline: +{amount:0.##} em {elapsed / 60f:0.#} min (Cama {BedGooPerSecond:0.##} gosma/s).");
+
+        if (showFeedback && amount >= 1f)
+            PopupController.Instance?.ShowOfflineGain(amount);
     }
 
     /// <summary>
