@@ -82,10 +82,19 @@ public class SaveData
     // vermelhas de "novo" no card e no AlbumBtt da HUD.
     public List<string> seenStickers;
 
-    // Recompensas por anuncio no dia local do jogador: 1º Golden Pack,
-    // 2º Pacote Comum e, a partir do 3º, 1000 Slimes por anuncio.
+    // Raridade atual de cada sticker do album. O sticker repetido sobe de
+    // tier (Comum -> Epico -> Lendario); Lendario repetido vira gosma.
+    public List<StickerRaritySave> stickerRarities;
+
+    // Recompensas por anuncio no dia local do jogador:
+    // 1º Euforia em dobro, 2º Golden Pack, 3º/4º Pacote Comum e,
+    // a partir do 5º, gosma equivalente a 300 cliques.
     public string adRewardDay;
     public int adRewardWatchedCount;
+
+    // Bonus do 1º anuncio: while ativo, multiplica por 2 o multiplicador da
+    // Euforia (x2 -> x4). E consumido quando a euforia termina.
+    public bool adEuphoriaBoostActive;
 
     public SaveData()
     {
@@ -120,8 +129,10 @@ public class SaveData
         slimeSkinId = "";
         ownedStickers = new List<string>();
         seenStickers = new List<string>();
+        stickerRarities = new List<StickerRaritySave>();
         adRewardDay = "";
         adRewardWatchedCount = 0;
+        adEuphoriaBoostActive = false;
     }
 
     /// <summary>
@@ -205,10 +216,34 @@ public class SaveData
                     seenStickers.RemoveAt(i);
             }
         }
+        if (stickerRarities == null)
+            stickerRarities = new List<StickerRaritySave>();
+        else
+        {
+            for (int i = stickerRarities.Count - 1; i >= 0; i--)
+            {
+                StickerRaritySave entry = stickerRarities[i];
+                if (entry == null || string.IsNullOrEmpty(entry.key) ||
+                    stickerRarities.FindIndex(e => e != null && e.key == entry.key) != i)
+                {
+                    stickerRarities.RemoveAt(i);
+                    continue;
+                }
+                entry.rarity = Math.Max(0, Math.Min(2, entry.rarity));
+            }
+        }
         if (adRewardDay == null)
             adRewardDay = "";
         adRewardWatchedCount = Math.Max(0, adRewardWatchedCount);
     }
+}
+
+/// <summary>Raridade persistida por sticker (chave estavel do StickerData).</summary>
+[Serializable]
+public class StickerRaritySave
+{
+    public string key;
+    public int rarity;
 }
 
 /// <summary>Buff temporario de comida ativo (expira por relogio UTC).</summary>

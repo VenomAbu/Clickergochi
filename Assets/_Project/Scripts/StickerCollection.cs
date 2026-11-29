@@ -7,6 +7,10 @@ using UnityEngine;
 /// ao abrir um pacote entra em ownedStickers; o album, os efeitos e o gacha
 /// consultam a mesma fonte. O botao do Album chama ResetOwned() depois da
 /// confirmacao no PopUpConfirmTV.
+///
+/// O sticker pode vir repetido: Comum repetido vira Epico, Epico repetido
+/// vira Lendario e Lendario repetido vira gosma (ver PackShopUGUIController).
+/// A raridade atual de cada sticker vive em stickerRarities, nunca no asset.
 /// </summary>
 public static class StickerCollection
 {
@@ -44,32 +48,104 @@ public static class StickerCollection
         return !string.IsNullOrEmpty(key) && Data().ownedStickers.Contains(key);
     }
 
-    /// <summary>Registra o sticker ganho no pacote e avisa o album.</summary>
-    public static void Unlock(StickerData sticker)
+    /// <summary>
+    /// Raridade efetiva do sticker no save. Stickers antigos sem entrada
+    /// continuam usando a raridade base do asset.
+    /// </summary>
+    public static StickerRarity EffectiveRarity(StickerData sticker)
     {
         if (sticker == null)
-            return;
+            return StickerRarity.Comum;
 
         string key = sticker.Key;
         if (string.IsNullOrEmpty(key))
-            return;
+            return sticker.rarity;
 
-        List<string> owned = Data().ownedStickers;
-        if (owned.Contains(key))
-            return;
+        List<StickerRaritySave> rarities = Data().stickerRarities ??=
+            new List<StickerRaritySave>();
+        for (int i = 0; i < rarities.Count; i++)
+        {
+            StickerRaritySave entry = rarities[i];
+            if (entry != null && string.Equals(entry.key, key, StringComparison.Ordinal))
+                return (StickerRarity)Mathf.Clamp(entry.rarity, 0, 2);
+        }
+        return sticker.rarity;
+    }
 
-        owned.Add(key);
-        Persist();
-        Notify();
+    private static void SaveRarity(string key, StickerRarity rarity)
+    {
+        List<StickerRaritySave> rarities = Data().stickerRarities ??=
+            new List<StickerRaritySave>();
+        for (int i = 0; i < rarities.Count; i++)
+        {
+            StickerRaritySave entry = rarities[i];
+            if (entry != null && string.Equals(entry.key, key, StringComparison.Ordinal))
+            {
+                entry.rarity = (int)rarity;
+                return;
+            }
+        }
+        rarities.Add(new StickerRaritySave { key = key, rarity = (int)rarity });
+    }
+
+    /// <summary>
+    /// Registra o sticker ganho no pacote e avisa o album. Se ja era dono,
+    /// sobe a raridade (ou avisa que e Lendario repetido).
+    /// </summary>
+    public static StickerDuplicateResult Unlock(StickerData sticker)
+    {
+        if (sticker == null)
+            return StickerDuplicateResult.NewSticker;
+
+        string key = sticker.Key;
+        if (string.IsNullOrEmpty(key))
+            return StickerDuplicateResult.NewSticker;
+
+        List<string> owned = Data().ownedStickers ??= new List<string>();
+        if (!owned.Contains(key))
+        {
+            owned.Add(key);
+            SaveRarity(key, sticker.rarity);
+            Persist();
+            Notify();
+            return StickerDuplicateResult.NewSticker;
+        }
+
+        StickerRarity current = EffectiveRarity(sticker);
+        if (current == StickerRarity.Comum)
+        {
+            SaveRarity(key, StickerRarity.Epico);
+            Persist();
+            Notify();
+            return StickerDuplicateResult.UpgradedToEpico;
+        }
+        if (current == StickerRarity.Epico)
+        {
+            SaveRarity(key, StickerRarity.Lendario);
+            Persist();
+            Notify();
+            return StickerDuplicateResult.UpgradedToLendario;
+        }
+
+        // Lendario repetido nao upa: o chamador credita 300 cliques.
+        return StickerDuplicateResult.LegendaryDuplicate;
     }
 
     /// <summary>Zera todos os stickers do album (acao do botao apos confirmar).</summary>
     public static void ResetOwned()
     {
-        List<string> owned = Data().ownedStickers;
+        List<string> owned = Data().ownedStickers ??= new List<string>();
         if (owned.Count > 0)
         {
             owned.Clear();
+            Persist();
+        }
+
+        List<StickerRaritySave> rarities = Data().stickerRarities ??=
+            new List<StickerRaritySave>();
+        if (rarities.Count > 0)
+        {
+            rarities.Clear();
             Persist();
         }
 
@@ -77,4 +153,13 @@ public static class StickerCollection
         StickerUnseenTracker.ClearSeen();
         Notify();
     }
+}
+
+/// <summary>Resultado de abrir um sticker que ja estava na colecao.</summary>
+public enum StickerDuplicateResult
+{
+    NewSticker,
+    UpgradedToEpico,
+    UpgradedToLendario,
+    LegendaryDuplicate
 }

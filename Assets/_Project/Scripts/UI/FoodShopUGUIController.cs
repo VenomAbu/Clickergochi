@@ -1,3 +1,4 @@
+using System.Collections;
 using System.Collections.Generic;
 using TMPro;
 using UnityEngine;
@@ -13,15 +14,37 @@ using UnityEngine.UI;
 /// </summary>
 public class FoodShopUGUIController : MonoBehaviour
 {
+    [Header("Feedback da compra")]
+    [Tooltip("Cor do piscao no Image do card quando a comida e comprada.")]
+    [SerializeField] private Color purchaseFlashColor = new Color(0.35f, 1f, 0.4f, 1f);
+    [SerializeField, Min(0.05f)] private float purchaseFlashDuration = 0.35f;
+
+    [Tooltip("Sprite das particulas de gosma gasta. Se vazio, usa o SlimeIcon do BuyBtt.")]
+    [SerializeField] private Sprite slimeParticleSprite;
+    [Tooltip("Tint das particulas: gosma gasta em verde.")]
+    [SerializeField] private Color slimeParticleColor = new Color(0.25f, 1f, 0.35f, 1f);
+    [SerializeField] private int slimeParticleCount = 10;
+    [SerializeField, Min(2f)] private float slimeParticleMinSize = 20f;
+    [SerializeField, Min(2f)] private float slimeParticleMaxSize = 56f;
+    [SerializeField, Min(1f)] private float slimeParticleSpeed = 260f;
+    [SerializeField, Min(0.1f)] private float slimeParticleLife = 0.55f;
+
     /// <summary>Um card da loja: comida, variante vendida e botao.</summary>
     private sealed class FoodCard
     {
         public FoodItemData Food;
         public FoodTier Tier;
+        public Transform Root;
+        public Image CardImage;
+        /// <summary>Cor do prefab, capturada antes de qualquer piscao verde.</summary>
+        public Color DefaultColor;
+        public Transform BuyTransform;
         public Button Buy;
+        public Coroutine FlashRoutine;
     }
 
     private readonly List<FoodCard> cards = new();
+    private RectTransform particleLayer;
 
     /// <summary>
     /// Liga a loja de comida do scene em runtime. Idempotente: pode ser
@@ -51,8 +74,23 @@ public class FoodShopUGUIController : MonoBehaviour
 
     private void OnEnable()
     {
+        // Se um reload de dominio tiver perdido o binding, remonta os cards
+        // ao abrir o painel. Build e idempotente.
+        if (cards.Count == 0)
+            Build();
+
+        // Uma compra interrompida (painel fechado no meio da animacao) pode
+        // deixar o card verde. Ao abrir, todos voltam a cor do prefab.
+        RestoreCardColors();
+
         // Atualiza na hora em que o painel abre, antes do primeiro Update.
         RefreshButtons();
+    }
+
+    private void OnDisable()
+    {
+        // Fechar no meio da pulsacao tambem nao pode deixar verde residual.
+        RestoreCardColors();
     }
 
     private void Update()
@@ -164,36 +202,40 @@ public class FoodShopUGUIController : MonoBehaviour
     {
         int hungerPercent = Mathf.RoundToInt(tier.hungerRestore * 100f);
 
-        SetText(card, "CardTittle", food.foodName);
-        SetText(card, "HungerInfo", $"{hungerPercent}%");
-        SetText(card, "Text (TMP)", tier.price.ToString());
+        // Campos do FoodCardPrefab atualizado pelo usuario.
+        SetDirectText(card, "CardTittle", food.foodName);
+        SetDirectText(card, "HungerRestoreText", $"{hungerPercent}%");
+        SetDirectText(card, "FoodDescriptionText", tier.Describe());
 
-        // Antes o efeito so aparecia no popup de confirmacao. Agora o card
-        // mostra os dados da comida direto no Food Description TMP.
-        SetText(card, "Food Description TMP",
-            $"{tier.Describe()}\nRecupera {hungerPercent}% da Fome");
-
-        // O prefab ja traz um FoodIcon (Image). Se o ScriptableObject tiver
-        // sprite definido, troca o sprite Padrao pelo da comida desta card.
-        Transform iconTransform = FindByName(card, "FoodIcon");
-        Image foodIcon = iconTransform != null
-            ? iconTransform.GetComponent<Image>()
-            : null;
+        Image foodIcon = GetDirectComponent<Image>(card, "FoodImg");
         if (foodIcon != null && food.icon != null)
             foodIcon.sprite = food.icon;
 
-        Transform buyTransform = FindByName(card, "BuyBtt");
+        Transform buyTransform = FindDirect(card, "BuyBtt");
         Button buy = buyTransform != null
             ? buyTransform.GetComponent<Button>()
             : null;
         if (buy != null)
         {
+            // O custo e o TMP filho do botao de compra.
+            SetDirectText(buyTransform, "Text (TMP)", tier.price.ToString());
+
             // RemoveAllListeners mantem o Bind re-executavel sem duplicar.
             buy.onClick.RemoveAllListeners();
             buy.onClick.AddListener(() => OnBuy(index));
         }
 
-        cards.Add(new FoodCard { Food = food, Tier = tier, Buy = buy });
+        Image cardImage = card.GetComponent<Image>();
+        cards.Add(new FoodCard
+        {
+            Food = food,
+            Tier = tier,
+            Root = card,
+            CardImage = cardImage,
+            DefaultColor = cardImage != null ? cardImage.color : Color.white,
+            BuyTransform = buyTransform,
+            Buy = buy
+        });
     }
 
     // =========================================
@@ -228,9 +270,14 @@ public class FoodShopUGUIController : MonoBehaviour
         }
 
         if (bonus.TryEat(card.Food, card.Tier))
+        {
             GameAudioManager.Instance?.PlayPurchase();
+            PlayPurchaseFeedback(card);
+        }
         else
+        {
             GameAudioManager.Instance?.PlayClose();
+        }
 
         RefreshButtons();
     }
@@ -258,15 +305,198 @@ public class FoodShopUGUIController : MonoBehaviour
     }
 
     // =========================================
+    // FEEDBACK DE COMPRA
+    // =========================================
+
+    /// <summary>
+    /// Cancela qualquer piscao em andamento e devolve a cor original do prefab
+    /// a todos os cards. Chamado ao abrir e ao fechar a loja.
+    /// </summary>
+    private void RestoreCardColors()
+    {
+        foreach (FoodCard card in cards)
+        {
+            if (card.FlashRoutine != null)
+            {
+                StopCoroutine(card.FlashRoutine);
+                card.FlashRoutine = null;
+            }
+            if (card.CardImage != null)
+                card.CardImage.color = card.DefaultColor;
+        }
+    }
+
+    /// <summary>Pisca o Image do card e solta particulas de gosma gasta.</summary>
+    private void PlayPurchaseFeedback(FoodCard card)
+    {
+        if (card == null)
+            return;
+
+        if (card.CardImage != null)
+        {
+            if (card.FlashRoutine != null)
+                StopCoroutine(card.FlashRoutine);
+            card.FlashRoutine = StartCoroutine(FlashCardRoutine(card));
+        }
+
+        SpawnSlimeParticles(card.BuyTransform != null ? card.BuyTransform : card.Root);
+    }
+
+    private IEnumerator FlashCardRoutine(FoodCard card)
+    {
+        Image image = card.CardImage;
+        if (image == null)
+        {
+            card.FlashRoutine = null;
+            yield break;
+        }
+
+        // Nunca usar a cor atual como "original": uma animacao interrompida
+        // poderia ter deixado o card verde e isso viraria o novo padrao.
+        Color original = card.DefaultColor;
+        float time = 0f;
+
+        while (time < purchaseFlashDuration)
+        {
+            // Limita o passo para um travamento do Editor/frame nao encurtar o efeito.
+            time += Mathf.Min(Time.unscaledDeltaTime, 0.05f);
+            // Duas pulsacoes verdes antes de voltar a cor original.
+            float k = Mathf.PingPong(
+                Mathf.Clamp01(time / purchaseFlashDuration) * 2f, 1f);
+            image.color = Color.Lerp(original, purchaseFlashColor, k);
+            yield return null;
+        }
+
+        image.color = original;
+        card.FlashRoutine = null;
+    }
+
+    private void SpawnSlimeParticles(Transform source)
+    {
+        Sprite sprite = slimeParticleSprite;
+        if (sprite == null && source != null)
+        {
+            // O BuyBtt do prefab ja traz o SlimeIcon no filho "Image (3)".
+            Transform icon = FindDirect(source, "Image (3)");
+            Image iconImage = icon != null ? icon.GetComponent<Image>() : null;
+            if (iconImage != null)
+                sprite = iconImage.sprite;
+        }
+        if (sprite == null)
+            return;
+
+        // Layer direto no FoodUI: nao e recortada pelo ScrollRect dos cards.
+        if (particleLayer == null)
+        {
+            GameObject layer = new GameObject("FoodPurchaseParticles",
+                typeof(RectTransform));
+            layer.transform.SetParent(transform, false);
+            particleLayer = layer.GetComponent<RectTransform>();
+            particleLayer.anchorMin = Vector2.zero;
+            particleLayer.anchorMax = Vector2.one;
+            particleLayer.offsetMin = Vector2.zero;
+            particleLayer.offsetMax = Vector2.zero;
+            particleLayer.SetAsLastSibling();
+        }
+
+        Vector2 origin = Vector2.zero;
+        if (source is RectTransform sourceRect)
+        {
+            Vector3 world = sourceRect.TransformPoint(sourceRect.rect.center);
+            Vector3 local = particleLayer.InverseTransformPoint(world);
+            origin = new Vector2(local.x, local.y);
+        }
+
+        float minSize = Mathf.Min(slimeParticleMinSize, slimeParticleMaxSize);
+        float maxSize = Mathf.Max(slimeParticleMinSize, slimeParticleMaxSize);
+
+        for (int i = 0; i < slimeParticleCount; i++)
+        {
+            GameObject go = new GameObject("SlimeSpendParticle",
+                typeof(RectTransform), typeof(CanvasRenderer), typeof(Image));
+            go.transform.SetParent(particleLayer, false);
+
+            RectTransform rect = go.GetComponent<RectTransform>();
+            rect.anchorMin = new Vector2(0.5f, 0.5f);
+            rect.anchorMax = new Vector2(0.5f, 0.5f);
+            rect.pivot = new Vector2(0.5f, 0.5f);
+            rect.anchoredPosition = origin + Random.insideUnitCircle * 18f;
+
+            float size = Random.Range(minSize, maxSize);
+            rect.sizeDelta = new Vector2(size, size);
+            rect.localRotation = Quaternion.Euler(0f, 0f, Random.Range(-180f, 180f));
+
+            Image image = go.GetComponent<Image>();
+            image.sprite = sprite;
+            image.color = slimeParticleColor;
+            image.preserveAspect = true;
+            image.raycastTarget = false;
+
+            float angle = Mathf.PI * 2f * i / slimeParticleCount
+                + Random.Range(-0.35f, 0.35f);
+            Vector2 direction = new Vector2(Mathf.Cos(angle), Mathf.Sin(angle));
+            float spin = Random.Range(-540f, 540f);
+
+            StartCoroutine(SlimeParticleRoutine(rect, direction, spin));
+        }
+    }
+
+    private IEnumerator SlimeParticleRoutine(
+        RectTransform rect, Vector2 direction, float spin)
+    {
+        float speed = slimeParticleSpeed * Random.Range(0.7f, 1.3f);
+        Image image = rect.GetComponent<Image>();
+        Color start = image.color;
+        float time = 0f;
+
+        while (time < slimeParticleLife && rect != null)
+        {
+            // Mesmo limite do flash: um frame longo nao pode matar as particulas.
+            float dt = Mathf.Min(Time.unscaledDeltaTime, 0.05f);
+            time += dt;
+            float k = Mathf.Clamp01(time / slimeParticleLife);
+
+            rect.anchoredPosition += direction * speed * dt;
+            rect.localRotation *= Quaternion.Euler(0f, 0f, spin * dt);
+            rect.localScale = Vector3.one *
+                (1f + 0.35f * Mathf.Sin(k * Mathf.PI) - 0.55f * k);
+            image.color = new Color(start.r, start.g, start.b, start.a * (1f - k));
+
+            yield return null;
+        }
+
+        if (rect != null)
+            Destroy(rect.gameObject);
+    }
+
+    // =========================================
     // HELPERS
     // =========================================
 
-    private static void SetText(Transform root, string childName, string value)
+    /// <summary>Texto em filho direto, para nao confundir TMPs de outros cards.</summary>
+    private static void SetDirectText(Transform root, string childName, string value)
     {
-        Transform found = FindByName(root, childName);
-        TMP_Text label = found != null ? found.GetComponent<TMP_Text>() : null;
+        TMP_Text label = GetDirectComponent<TMP_Text>(root, childName);
         if (label != null)
             label.text = value;
+    }
+
+    private static T GetDirectComponent<T>(Transform root, string childName)
+        where T : Component
+    {
+        Transform child = FindDirect(root, childName);
+        return child != null ? child.GetComponent<T>() : null;
+    }
+
+    private static Transform FindDirect(Transform root, string name)
+    {
+        for (int i = 0; i < root.childCount; i++)
+        {
+            Transform child = root.GetChild(i);
+            if (child.name == name)
+                return child;
+        }
+        return null;
     }
 
     private static Transform FindByName(Transform root, string name)

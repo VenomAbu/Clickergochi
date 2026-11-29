@@ -30,11 +30,13 @@ public class PopupStickerController : MonoBehaviour
         // A raridade sai da descricao e vai para o selo proprio no popup.
         descriptionTMP.text = stickerData.description;
 
+        StickerRarity tier = StickerCollection.EffectiveRarity(stickerData);
+
         if (rarityBackground != null)
-            rarityBackground.color = stickerData.GetRarityColor();
+            rarityBackground.color = stickerData.GetRarityColorFor(tier);
 
         if (rarityTMP != null)
-            rarityTMP.text = stickerData.GetRarityLabel();
+            rarityTMP.text = stickerData.GetRarityLabelFor(tier);
         // A cor do TMP e mantida: so o fundo muda com a raridade.
     }
 

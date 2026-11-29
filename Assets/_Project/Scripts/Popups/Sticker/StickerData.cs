@@ -42,19 +42,22 @@ public class StickerData : ScriptableObject
     public float valueLendario;
 
     /// <summary>Valor do efeito no tier atual (rarity do sticker).</summary>
-    public float EffectValue
+    public float EffectValue => EffectValueFor(rarity);
+
+    /// <summary>
+    /// Valor do efeito em um tier explicito. A raridade efetiva vem do save
+    /// (StickerCollection), porque um sticker repetido sobe de tier.
+    /// </summary>
+    public float EffectValueFor(StickerRarity tier)
     {
-        get
+        switch (tier)
         {
-            switch (rarity)
-            {
-                case StickerRarity.Epico:
-                    return valueEpico;
-                case StickerRarity.Lendario:
-                    return valueLendario;
-                default:
-                    return valueComum;
-            }
+            case StickerRarity.Epico:
+                return valueEpico;
+            case StickerRarity.Lendario:
+                return valueLendario;
+            default:
+                return valueComum;
         }
     }
 
@@ -77,9 +80,11 @@ public class StickerData : ScriptableObject
     public static Color CardLendarioColor => RarityLendarioColor; // amarelo #FFD700
 
     /// <summary>Cor da raridade atual para o backgroundTittle do card.</summary>
-    public Color GetCardRarityColor()
+    public Color GetCardRarityColor() => GetCardRarityColorFor(rarity);
+
+    public Color GetCardRarityColorFor(StickerRarity tier)
     {
-        switch (rarity)
+        switch (tier)
         {
             case StickerRarity.Epico:
                 return CardEpicoColor;
@@ -91,9 +96,11 @@ public class StickerData : ScriptableObject
     }
 
     /// <summary>Cor da raridade atual do selo no popup.</summary>
-    public Color GetRarityColor()
+    public Color GetRarityColor() => GetRarityColorFor(rarity);
+
+    public Color GetRarityColorFor(StickerRarity tier)
     {
-        switch (rarity)
+        switch (tier)
         {
             case StickerRarity.Epico:
                 return RarityEpicoColor;
@@ -105,9 +112,11 @@ public class StickerData : ScriptableObject
     }
 
     /// <summary>Raridade em PT-BR para o popup do sticker.</summary>
-    public string GetRarityLabel()
+    public string GetRarityLabel() => GetRarityLabelFor(rarity);
+
+    public string GetRarityLabelFor(StickerRarity tier)
     {
-        switch (rarity)
+        switch (tier)
         {
             case StickerRarity.Epico:
                 return "\u00c9pico";

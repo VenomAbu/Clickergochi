@@ -53,6 +53,13 @@ public class PopUpConfirmController : MonoBehaviour
     private bool visible;
     private bool initialized;
 
+    /// <summary>
+    /// Tamanho original do Image no Inspector. Usado como caixa maxima para
+    /// enquadrar qualquer sprite (moveis altos, largos ou quadrados).
+    /// </summary>
+    private Vector2 itemImageBaseSize;
+    private bool itemImageBaseSizeCaptured;
+
     /// <summary>True quando o popup esta na tela.</summary>
     public bool IsVisible => visible;
 
@@ -114,13 +121,16 @@ public class PopUpConfirmController : MonoBehaviour
 
     /// <summary>
     /// Mostra titulo, descricao, sprite e texto do botao; executa a acao ao confirmar.
+    /// keepConfirmText=true preserva o rotulo já configurado no prefab (usado
+    /// pelos popups de recompensa, cujo botao diz "Confirm").
     /// </summary>
     public void Show(
         string title,
         string message,
         string confirmText,
         Action confirm,
-        Sprite icon = null)
+        Sprite icon = null,
+        bool keepConfirmText = false)
     {
         EnsureInitialized();
         onConfirm = confirm;
@@ -134,12 +144,13 @@ public class PopUpConfirmController : MonoBehaviour
             itemImage.sprite = icon;
             // Sem sprite, um Image UGUI desenharia um retangulo em branco.
             itemImage.enabled = icon != null;
+            FitItemImage(icon);
         }
 
         TMP_Text confirmLabel = confirmButton != null
             ? confirmButton.GetComponentInChildren<TMP_Text>(true)
             : null;
-        if (confirmLabel != null)
+        if (confirmLabel != null && !keepConfirmText)
             confirmLabel.text = string.IsNullOrEmpty(confirmText) ? "Confirmar" : confirmText;
 
         if (transitionController != null)
@@ -153,6 +164,45 @@ public class PopUpConfirmController : MonoBehaviour
         }
         visible = true;
         GameAudioManager.Instance?.PlayOpen();
+    }
+
+    /// <summary>
+    /// Ajusta o Image do item a proporcao da sprite, cabendo dentro da caixa
+    /// original do Inspector. Nao estica e nao corta nenhum movel.
+    /// </summary>
+    private void FitItemImage(Sprite icon)
+    {
+        if (itemImage == null)
+            return;
+
+        RectTransform rect = itemImage.rectTransform;
+        itemImage.preserveAspect = true;
+
+        if (!itemImageBaseSizeCaptured)
+        {
+            itemImageBaseSize = rect.sizeDelta;
+            itemImageBaseSizeCaptured = true;
+        }
+
+        if (icon == null)
+        {
+            rect.sizeDelta = itemImageBaseSize;
+            return;
+        }
+
+        float spriteAspect = icon.rect.width / Mathf.Max(1f, icon.rect.height);
+        float maxWidth = Mathf.Max(1f, itemImageBaseSize.x);
+        float maxHeight = Mathf.Max(1f, itemImageBaseSize.y);
+
+        float width = maxWidth;
+        float height = width / spriteAspect;
+        if (height > maxHeight)
+        {
+            height = maxHeight;
+            width = height * spriteAspect;
+        }
+
+        rect.sizeDelta = new Vector2(width, height);
     }
 
     /// <summary>Esconde sem executar nada (sem som, igual ao comportamento antigo).</summary>

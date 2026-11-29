@@ -9,7 +9,8 @@ using UnityEngine;
 /// 2) ao confirmar, guarda a sala horizontal atual (Room/Room (1)/Room (2));
 /// 3) toca o anuncio recompensado via RewardedAdBridge;
 /// 4) so com Watched credita a recompensa do dia:
-///    1º Golden Pack, 2º Pacote Comum, demais 1000 Slimes (sem limite);
+///    1º Euforia em dobro, 2º Golden Pack, 3º/4º Pacote Comum e,
+///    depois disso, gosma equivalente a 300 cliques (sem limite);
 /// 5) ao sair do sticker/popup, volta para a sala guardada.
 ///
 /// O contador diario vive no SaveData (dia local do jogador) e so avanca
@@ -20,20 +21,27 @@ public sealed class AdRewardGoldenPackFlow : MonoBehaviour
 {
     private enum DailyReward
     {
+        EuphoriaBoost,
         GoldenPack,
         ComumPack,
-        Slimes
+        Clicks300
     }
 
-    private const int SlimeRewardAmount = 1000;
+    private const int ClickRewardCount = 300;
 
     [Header("Referencias")]
     [SerializeField] private AdConfirmationButton adButton;
     [SerializeField] private HorizontalNavegationController horizontalNavigation;
     [SerializeField] private VerticalNavegationController verticalNavigation;
     [SerializeField] private PackShopUGUIController packShop;
-    [Tooltip("PopUpConfirm2 usado para mostrar o recebimento dos 1000 Slimes.")]
+    [Tooltip("PopUpConfirm2 usado para mostrar a gosma dos 300 cliques.")]
     [SerializeField] private PopUpConfirmController rewardPopup;
+    [Tooltip("PopUpConfirm2 usado para o aviso de Euforia em dobro.")]
+    [SerializeField] private PopUpConfirmController euphoriaRewardPopup;
+
+    [Header("Teste")]
+    [Tooltip("[TESTE] Ao entrar em Play, zera o dia e o contador para começar pelo 1º prêmio (Euforia x4).")]
+    [SerializeField] private bool resetDailyRewardForTesting;
 
     [Header("Recompensa")]
     [Tooltip("Rotulo do pedido. Em build o LevelPlay usa o rewarded padrao do ad unit; este valor nao e enviado ao SDK.")]
@@ -69,6 +77,31 @@ public sealed class AdRewardGoldenPackFlow : MonoBehaviour
         }
     }
 
+    /// <summary>
+    /// Opcao de teste do Inspector: reinicia o contador diario para assistir
+    /// ao anuncio e cair no 1º premio (Euforia x4) sem esperar o dia virar.
+    /// </summary>
+    private void Start()
+    {
+        if (!resetDailyRewardForTesting)
+            return;
+
+        SaveManager manager = SaveManager.Instance;
+        SaveData data = manager?.GetSaveData();
+        if (data == null)
+        {
+            Debug.LogWarning("[Ads] TESTE: SaveData indisponivel; dia nao resetado.");
+            return;
+        }
+
+        data.adRewardDay = "";
+        data.adRewardWatchedCount = 0;
+        data.adEuphoriaBoostActive = false;
+        pendingReward = null;
+        manager.Save();
+        Debug.Log("[Ads] TESTE: dia reiniciado -> proximo anuncio da o 1º premio (Euforia x4).");
+    }
+
     private void OnDestroy()
     {
         if (adButton != null)
@@ -102,12 +135,14 @@ public sealed class AdRewardGoldenPackFlow : MonoBehaviour
     {
         switch (reward)
         {
+            case DailyReward.EuphoriaBoost:
+                return "Assista ao anúncio para dobrar o efeito da Euforia (até x4)!";
             case DailyReward.GoldenPack:
                 return "Assista ao anúncio para abrir um Pacote Golden grátis!";
             case DailyReward.ComumPack:
                 return "Assista ao anúncio para abrir um Pacote Comum grátis!";
             default:
-                return $"Assista ao anúncio para receber {SlimeRewardAmount} Slimes!";
+                return "Assista ao anúncio para ganhar gosma equivalente a 300 cliques!";
         }
     }
 
@@ -155,6 +190,9 @@ public sealed class AdRewardGoldenPackFlow : MonoBehaviour
 
         switch (reward)
         {
+            case DailyReward.EuphoriaBoost:
+                GrantEuphoriaBoost();
+                break;
             case DailyReward.GoldenPack:
                 OpenPackAfterAd(true);
                 break;
@@ -162,7 +200,7 @@ public sealed class AdRewardGoldenPackFlow : MonoBehaviour
                 OpenPackAfterAd(false);
                 break;
             default:
-                GrantSlimes();
+                GrantClickGoo();
                 break;
         }
     }
@@ -177,15 +215,23 @@ public sealed class AdRewardGoldenPackFlow : MonoBehaviour
     {
         SaveData data = SaveManager.Instance?.GetSaveData();
         if (data == null)
-            return DailyReward.GoldenPack;
+            return DailyReward.EuphoriaBoost;
 
         if (!string.Equals(data.adRewardDay, Today(), StringComparison.Ordinal))
-            return DailyReward.GoldenPack;
-        if (data.adRewardWatchedCount <= 0)
-            return DailyReward.GoldenPack;
-        if (data.adRewardWatchedCount == 1)
-            return DailyReward.ComumPack;
-        return DailyReward.Slimes;
+            return DailyReward.EuphoriaBoost;
+
+        switch (data.adRewardWatchedCount)
+        {
+            case 0:
+                return DailyReward.EuphoriaBoost;
+            case 1:
+                return DailyReward.GoldenPack;
+            case 2:
+            case 3:
+                return DailyReward.ComumPack;
+            default:
+                return DailyReward.Clicks300;
+        }
     }
 
     private static void CommitWatched(DailyReward reward)
@@ -221,14 +267,14 @@ public sealed class AdRewardGoldenPackFlow : MonoBehaviour
     // ENTREGA DAS RECOMPENSAS
     // =========================================
 
-    private void GrantSlimes()
+    private void GrantEuphoriaBoost()
     {
         GameAudioManager.Instance?.SetMusicSuppressed(false);
 
         SlimeManager slime = SlimeManager.Instance;
         if (slime != null)
         {
-            slime.AddGoo(SlimeRewardAmount);
+            slime.GrantAdEuphoriaBoost();
         }
         else
         {
@@ -236,25 +282,76 @@ public sealed class AdRewardGoldenPackFlow : MonoBehaviour
             SaveData data = manager?.GetSaveData();
             if (data == null)
             {
-                Debug.LogWarning("[Ads] SaveData indisponivel; 1000 Slimes nao creditados.");
+                Debug.LogWarning("[Ads] SaveData indisponivel; boost de euforia nao creditado.");
                 return;
             }
-            data.goo += SlimeRewardAmount;
-            manager.RequestSave();
+            data.adEuphoriaBoostActive = true;
+            manager.Save();
         }
 
-        Debug.Log($"[Ads] +{SlimeRewardAmount} Slimes creditados pelo anuncio.");
-        ShowSlimeRewardPopup();
+        Debug.Log("[Ads] Euforia em dobro liberada pelo anuncio (x4 quando ativa).");
+        ShowEuphoriaRewardPopup();
     }
 
-    private void ShowSlimeRewardPopup()
+    private void ShowEuphoriaRewardPopup()
     {
-        PopUpConfirmController popup = rewardPopup;
+        PopUpConfirmController popup = euphoriaRewardPopup;
         if (popup == null)
             popup = PopUpConfirmController.FindPopUpConfirm2();
         if (popup == null)
-            popup = PopUpConfirmController.Instance;
+            popup = FindRewardPopup();
 
+        if (popup == null)
+        {
+            Debug.LogWarning("[Ads] Popup de aviso nao encontrado; boost creditado sem aviso.");
+            return;
+        }
+
+        popup.Show(
+            "Euforia reforçada!",
+            "O efeito da Euforia foi duplicado: até x4. " +
+            "Vale para a Euforia atual ou para a próxima ativação.",
+            null,
+            null,
+            null,
+            true);
+    }
+
+    private void GrantClickGoo()
+    {
+        GameAudioManager.Instance?.SetMusicSuppressed(false);
+
+        SlimeManager slime = SlimeManager.Instance;
+        float perClick = slime != null ? slime.StandardClickGoo() : 1f;
+        float amount = slime != null
+            ? slime.ClickGooRewardAmount(ClickRewardCount)
+            : perClick * ClickRewardCount;
+
+        if (slime != null)
+        {
+            slime.AddGoo(amount);
+        }
+        else
+        {
+            SaveManager manager = SaveManager.Instance;
+            SaveData data = manager?.GetSaveData();
+            if (data == null)
+            {
+                Debug.LogWarning("[Ads] SaveData indisponivel; gosma nao creditada.");
+                return;
+            }
+            data.goo += amount;
+            manager.RequestSave();
+        }
+
+        Debug.Log($"[Ads] Gosma equivalente a {ClickRewardCount} cliques " +
+                  $"creditada pelo anuncio (+{amount:0.#}).");
+        ShowClickGooRewardPopup(amount);
+    }
+
+    private void ShowClickGooRewardPopup(float amount)
+    {
+        PopUpConfirmController popup = FindRewardPopup();
         if (popup == null)
         {
             Debug.LogWarning("[Ads] PopUpConfirm2 nao encontrado; recompensa creditada sem aviso.");
@@ -263,9 +360,21 @@ public sealed class AdRewardGoldenPackFlow : MonoBehaviour
 
         popup.Show(
             "Recompensa recebida!",
-            $"Você ganhou {SlimeRewardAmount} Slimes pelo anúncio.",
-            "OK",
-            null);
+            $"Você ganhou gosma equivalente a {ClickRewardCount} cliques " +
+            $"(+{amount:0.#}).",
+            null,
+            null,
+            null,
+            true);
+    }
+
+    private PopUpConfirmController FindRewardPopup()
+    {
+        return rewardPopup != null
+            ? rewardPopup
+            : PopUpConfirmController.FindPopUpConfirm2() != null
+                ? PopUpConfirmController.FindPopUpConfirm2()
+                : PopUpConfirmController.Instance;
     }
 
     private void OpenPackAfterAd(bool golden)

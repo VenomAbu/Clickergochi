@@ -105,7 +105,7 @@ public sealed class EditorRewardedAdOverlay : MonoBehaviour
         cardImage.raycastTarget = false;
 
         CreateText("AdText", card, new Vector2(0.08f, 0.18f), new Vector2(0.92f, 0.82f),
-            "SLIME CLICKER!!\n\nAssista até o fim para ganhar\no Golden Pack de stickers",
+            "SLIME CLICKER!!\n\nAssista até o fim para ganhar\na recompensa do dia",
             52f, TextAlignmentOptions.Center, new Color(0.16f, 0.10f, 0.05f, 1f));
 
         _countdownText = CreateText("Countdown", panel,

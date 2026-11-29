@@ -181,7 +181,8 @@ public class StickerAlbumUGUIController : MonoBehaviour
             : null;
         if (titleBackground != null)
         {
-            Color rarityColor = data.GetCardRarityColor();
+            Color rarityColor = data.GetCardRarityColorFor(
+                StickerCollection.EffectiveRarity(data));
             rarityColor.a = titleBackground.color.a; // preserva a transparencia do prefab
             titleBackground.color = rarityColor;
         }

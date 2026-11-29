@@ -75,6 +75,10 @@ public class PackShopUGUIController : MonoBehaviour
     [SerializeField] private float[] comumPackChances = { 60f, 30f, 10f };
     [SerializeField] private float[] goldenPackChances = { 30f, 40f, 30f };
 
+    [Header("Sticker repetido")]
+    [Tooltip("Lendário repetido vira gosma equivalente a estes cliques (ao sair da tela).")]
+    [SerializeField, Min(1)] private int legendaryDuplicateClicks = 300;
+
     [Header("Audio da abertura do pacote")]
     [Tooltip("Liga a sequencia Crescente1 -> Crescente2 (loop) -> Crescente3.")]
     [SerializeField] private bool useCrescente = true;
@@ -108,6 +112,12 @@ public class PackShopUGUIController : MonoBehaviour
     private GameObject clickBlocker;
 
     private StickerData openedSticker;
+
+    /// <summary>
+    /// Lendário repetido so credita a gosma quando o jogador sai da tela do
+    /// sticker (OnExitResult), com o valor de clique calculado na hora.
+    /// </summary>
+    private bool pendingLegendaryDuplicateReward;
 
     /// <summary>
     /// Acao de saida do fluxo de anuncio: ao sair do sticker, volta para a sala
@@ -374,15 +384,10 @@ public class PackShopUGUIController : MonoBehaviour
             return null;
 
         List<StickerData>[] pools = new List<StickerData>[3];
-        List<StickerData>[] missingPools = new List<StickerData>[3];
         for (int i = 0; i < pools.Length; i++)
-        {
             pools[i] = new List<StickerData>();
-            missingPools[i] = new List<StickerData>();
-        }
 
         List<StickerData> withImage = new();
-        List<StickerData> missing = new();
         for (int i = 0; i < catalog.Length; i++)
         {
             StickerData sticker = catalog[i];
@@ -394,14 +399,8 @@ public class PackShopUGUIController : MonoBehaviour
             if (rarity < 0 || rarity >= pools.Length)
                 continue;
 
+            // Repetidos valem: o pool e o mesmo, tenha ou nao sido ganho.
             pools[rarity].Add(sticker);
-            // Prioriza completar o album: so entra no pool de repetidos
-            // quando todos os stickers daquele tier ja foram ganhos.
-            if (!StickerCollection.IsOwned(sticker))
-            {
-                missing.Add(sticker);
-                missingPools[rarity].Add(sticker);
-            }
         }
 
         if (withImage.Count == 0)
@@ -431,11 +430,7 @@ public class PackShopUGUIController : MonoBehaviour
             }
         }
 
-        List<StickerData> pool = missingPools[chosenRarity];
-        if (pool.Count == 0)
-            pool = missing;
-        if (pool.Count == 0)
-            pool = pools[chosenRarity];
+        List<StickerData> pool = pools[chosenRarity];
         if (pool.Count == 0)
             pool = withImage;
 
@@ -536,13 +531,16 @@ public class PackShopUGUIController : MonoBehaviour
 
     private void ShowStickerResult(StickerData sticker)
     {
+        // O sticker revelado entra no save (ou sobe de tier) antes da animacao:
+        // a raridade mostrada ja e a efetiva apos uma repeticao.
+        StickerDuplicateResult duplicate = StickerCollection.Unlock(sticker);
+        pendingLegendaryDuplicateReward =
+            duplicate == StickerDuplicateResult.LegendaryDuplicate;
+
         // Fase 3: Lendario toca OpenPackMusic, Epico toca ComumPack e Comum
         // entra direto em OpenPackMusicAfter em loop.
-        StickerRarity rarity = sticker != null ? sticker.rarity : StickerRarity.Epico;
+        StickerRarity rarity = StickerCollection.EffectiveRarity(sticker);
         GameAudioManager.Instance?.StartPackPostOpenAudio(rarity);
-
-        // O sticker revelado entra no save do album (e nos efeitos) na hora.
-        StickerCollection.Unlock(sticker);
 
         ApplyStickerData(sticker);
 
@@ -582,11 +580,12 @@ public class PackShopUGUIController : MonoBehaviour
         if (rarityBG == null && rarityText == null)
             return;
 
+        StickerRarity tier = StickerCollection.EffectiveRarity(sticker);
         Color color = sticker != null
-            ? sticker.GetRarityColor()
+            ? sticker.GetRarityColorFor(tier)
             : StickerData.RarityComumColor;
         string label = sticker != null
-            ? sticker.GetRarityLabel()
+            ? sticker.GetRarityLabelFor(tier)
             : "Comum";
 
         if (rarityBG != null)
@@ -839,8 +838,64 @@ public class PackShopUGUIController : MonoBehaviour
     private void OnExitResult()
     {
         Action exit = adExitAction;
+        bool rewardDuplicate = pendingLegendaryDuplicateReward;
+        pendingLegendaryDuplicateReward = false;
+        Sprite icon = openedStickerImage != null ? openedStickerImage.sprite : null;
+
         ResetView();
         exit?.Invoke();
+
+        // Lendario repetido: o popup so aparece depois de sair da tela.
+        if (rewardDuplicate)
+            GrantLegendaryDuplicateReward(icon);
+    }
+
+    private void GrantLegendaryDuplicateReward(Sprite icon)
+    {
+        SlimeManager slime = SlimeManager.Instance;
+        float perClick = slime != null ? slime.StandardClickGoo() : 1f;
+        float amount = slime != null
+            ? slime.ClickGooRewardAmount(legendaryDuplicateClicks)
+            : perClick * legendaryDuplicateClicks;
+
+        if (slime != null)
+        {
+            slime.AddGoo(amount);
+        }
+        else
+        {
+            SaveManager manager = SaveManager.Instance;
+            SaveData data = manager?.GetSaveData();
+            if (data == null)
+            {
+                Debug.LogWarning("[Pack] SaveData indisponivel; gosma nao creditada.");
+                return;
+            }
+            data.goo += amount;
+            manager.RequestSave();
+        }
+
+        Debug.Log($"[Pack] Lendario repetido: +{amount:0.#} gosma " +
+                  $"({legendaryDuplicateClicks} cliques x {perClick:0.##}).");
+
+        PopUpConfirmController popup = PopUpConfirmController.FindPopUpConfirm2();
+        if (popup == null)
+            popup = PopUpConfirmController.Instance;
+        if (popup == null)
+        {
+            Debug.LogWarning("[Pack] PopUpConfirm2 nao encontrado; gosma creditada sem aviso.");
+            return;
+        }
+
+        popup.Show(
+            "Sticker repetido!",
+            $"Esse sticker Lendário já era seu. Você ganhou o equivalente a " +
+            $"{legendaryDuplicateClicks} cliques no slime: +{amount:0.#} de gosma " +
+            $"({perClick:0.##} por clique agora).",
+            null,
+            null,
+            icon,
+            true);
     }
 
     private void StopResultAnimations()
@@ -898,7 +953,8 @@ public class PackShopUGUIController : MonoBehaviour
                     continue;
                 if (letter.group != null)
                     letter.group.alpha = 0f;
-                letter.rect.anchoredPosition = new Vector2(titleBaseX[i], titleRiseHeight);
+                if (i < titleBaseX.Length)
+                    letter.rect.anchoredPosition = new Vector2(titleBaseX[i], titleRiseHeight);
                 SetActive(letter.gameObject, false);
             }
         }
@@ -908,6 +964,7 @@ public class PackShopUGUIController : MonoBehaviour
 
         activeTitleCount = 0;
         openedSticker = null;
+        pendingLegendaryDuplicateReward = false;
     }
 
     // =========================================

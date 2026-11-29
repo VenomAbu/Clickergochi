@@ -6,6 +6,13 @@ public class VerticalNavegationController : MonoBehaviour
     [Header("Horizontal Navigation")]
     [SerializeField] private HorizontalNavegationController horizontalNavigation;
 
+    /// <summary>
+    /// Sala horizontal ativa no instante em que o primeiro painel vertical
+    /// abriu. O BackBtt restaura exatamente esta sala, mesmo que a navegacao
+    /// horizontal tenha mudado enquanto o painel estava aberto.
+    /// </summary>
+    private GameObject horizontalPanelBeforeVertical;
+
     [Header("Vertical Panels")]
     [SerializeField] private GameObject[] verticalPanels;
 
@@ -53,6 +60,16 @@ public class VerticalNavegationController : MonoBehaviour
     {
         if (panel == null)
             return;
+
+        // Guarda a sala horizontal onde o jogador estava antes de entrar no
+        // painel vertical. So captura na primeira abertura, para que trocas
+        // entre paineis verticais nao percam a sala de origem.
+        if (horizontalPanelBeforeVertical == null &&
+            !IsAnyPanelOpen &&
+            horizontalNavigation != null)
+        {
+            horizontalPanelBeforeVertical = horizontalNavigation.GetCurrentPanel();
+        }
 
         // Musica fica de fora enquanto qualquer ambiente vertical estiver aberto.
         GameAudioManager.Instance?.SetMusicSuppressed(true);
@@ -140,6 +157,11 @@ public class VerticalNavegationController : MonoBehaviour
         // Voltou para uma sala horizontal: libera a musica novamente.
         GameAudioManager.Instance?.SetMusicSuppressed(false);
 
+        // Restaura a sala que estava ativa antes da entrada no vertical.
+        if (horizontalPanelBeforeVertical != null && horizontalNavigation != null)
+            horizontalNavigation.SetCurrentPanel(horizontalPanelBeforeVertical);
+        horizontalPanelBeforeVertical = null;
+
         if (transitionController != null)
         {
             transitionController.ReturnToHorizontal(verticalPanels);
@@ -170,7 +192,10 @@ public class VerticalNavegationController : MonoBehaviour
     public void ReturnToRoom(GameObject roomPanel)
     {
         if (roomPanel != null && horizontalNavigation != null)
+        {
             horizontalNavigation.SetCurrentPanel(roomPanel);
+            horizontalPanelBeforeVertical = roomPanel;
+        }
 
         BackBtt();
     }

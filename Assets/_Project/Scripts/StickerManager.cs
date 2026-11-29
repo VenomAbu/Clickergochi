@@ -74,7 +74,8 @@ public static class StickerManager
             if (sticker == null || !StickerCollection.IsOwned(sticker) ||
                 sticker.effectKind != kind)
                 continue;
-            total += sticker.EffectValue;
+            // O tier pode ter subido com uma repeticao do sticker.
+            total += sticker.EffectValueFor(StickerCollection.EffectiveRarity(sticker));
         }
         return total;
     }

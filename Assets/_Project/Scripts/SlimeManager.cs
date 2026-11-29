@@ -31,7 +31,7 @@ public class SlimeManager : MonoBehaviour
     [SerializeField] private float funBonusClickMultiplier = 2f;
     [SerializeField] private float funBonusDurationSeconds = 30f;
 
-    [Header("Euforia (carga 100->0% em 4h; bonus x1.00-x2.00 por tier)")]
+    [Header("Euforia (carga 100->0% em 4h; bonus x1.00-x2.00 por tier, x4 com ADS)")]
     [SerializeField] private float euphoriaDurationHours = 4f;
     [Tooltip("Menor cuidado para a Euforia disparar automaticamente. 0.95 = todos os medidores acima de 95%.")]
     [SerializeField, Range(0.9f, 1f)] private float euphoriaTriggerThreshold = 0.95f;
@@ -47,6 +47,8 @@ public class SlimeManager : MonoBehaviour
     private readonly Dictionary<string, float> gooMultipliers = new();
     private const string FunBonusId = "fun_bonus";
     private const string EuphoriaId = "euphoria";
+    /// <summary>Recompensa do 1º anuncio: dobra o multiplicador da euforia.</summary>
+    private const float AdEuphoriaBoostFactor = 2f;
 
     private int funBonusClicksLeft;
     private float funBonusTimer;
@@ -63,6 +65,9 @@ public class SlimeManager : MonoBehaviour
     /// pelo proximo Update.
     /// </summary>
     private bool? manualEuphoriaOverride;
+
+    /// <summary>Usado para consumir o boost de anuncio quando a euforia acabar.</summary>
+    private bool lastEuphoriaForBoost;
 
     /// <summary>Taxa de decaimento da Diversão por hora real.</summary>
     public float FunDecayPerHour
@@ -145,6 +150,7 @@ public class SlimeManager : MonoBehaviour
         _instance = this;
         SubscribeToSaveManager();
         InitializeCareDecay();
+        lastEuphoriaForBoost = IsEuphoric;
         RefreshEuphoriaMultiplier();
         NotifyStateChanged();
     }
@@ -206,6 +212,19 @@ public class SlimeManager : MonoBehaviour
             // ultima barra nao chame CheckEuphoriaTrigger explicitamente.
             CheckEuphoriaTrigger();
         }
+
+        // O boost do anuncio vale para a euforia atual (ou para a proxima) e
+        // e gasto quando ela termina. Nao some enquanto o jogador ainda nao
+        // ativou a euforia.
+        bool euphoricNow = IsEuphoric;
+        if (lastEuphoriaForBoost && !euphoricNow &&
+            Save().adEuphoriaBoostActive)
+        {
+            Save().adEuphoriaBoostActive = false;
+            Commit();
+            Debug.Log("[Slime] Boost de euforia do anuncio consumido.");
+        }
+        lastEuphoriaForBoost = euphoricNow;
 
         if (funBonusClicksLeft > 0)
         {
@@ -441,6 +460,13 @@ public class SlimeManager : MonoBehaviour
             * (1f + StickerManager.ClickGooBonusFraction);
     }
 
+    /// <summary>
+    /// Gosma equivalente a N cliques normais no valor atual de producao/clique.
+    /// Usado pelo Cookie (ADS) e por stickers Lendarios repetidos.
+    /// </summary>
+    public float ClickGooRewardAmount(int clicks)
+        => StandardClickGoo() * Mathf.Max(0, clicks);
+
     public void AddHygiene(float amount)
     {
         ApplyPendingCareDecay();
@@ -524,6 +550,21 @@ public class SlimeManager : MonoBehaviour
         Commit();
     }
 
+    /// <summary>
+    /// Libera o bonus do 1º anuncio: a euforia atual (ou a proxima) tera o
+    /// dobro do multiplicador. Se ja estiver euforico, aplica na hora.
+    /// </summary>
+    public void GrantAdEuphoriaBoost()
+    {
+        SaveData data = Save();
+        data.adEuphoriaBoostActive = true;
+        lastEuphoriaForBoost = IsEuphoric;
+        RefreshEuphoriaMultiplier();
+        Commit();
+        Debug.Log($"[Slime] Boost de euforia do anuncio ativo " +
+                  $"(x{EuphoriaMultiplier():0.00}).");
+    }
+
     public void AddGoo(float amount)
     {
         SaveData data = Save();
@@ -582,9 +623,13 @@ public class SlimeManager : MonoBehaviour
     {
         if (!IsEuphoric)
             return 1f;
-        return gooMultipliers.TryGetValue(EuphoriaId, out float multiplier)
-            ? multiplier
-            : 1f + 0.25f * GetEuphoriaMoodTier();
+        if (gooMultipliers.TryGetValue(EuphoriaId, out float multiplier))
+            return multiplier;
+
+        float baseMultiplier = 1f + 0.25f * GetEuphoriaMoodTier();
+        return Save().adEuphoriaBoostActive
+            ? baseMultiplier * AdEuphoriaBoostFactor
+            : baseMultiplier;
     }
 
     public bool IsEuphoric
@@ -672,7 +717,10 @@ public class SlimeManager : MonoBehaviour
             UnregisterMultiplier(EuphoriaId);
             return;
         }
-        RegisterMultiplier(EuphoriaId, 1f + 0.25f * GetEuphoriaMoodTier());
+        float multiplier = 1f + 0.25f * GetEuphoriaMoodTier();
+        if (Save().adEuphoriaBoostActive)
+            multiplier *= AdEuphoriaBoostFactor;
+        RegisterMultiplier(EuphoriaId, multiplier);
     }
 
     private void CheckEuphoriaTrigger()
