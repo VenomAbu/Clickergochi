@@ -50,7 +50,8 @@ public class StickerData : ScriptableObject
     /// </summary>
     public float EffectValueFor(StickerRarity tier)
     {
-        switch (tier)
+        StickerRarity effective = (StickerRarity)Mathf.Max((int)tier, (int)rarity);
+        switch (effective)
         {
             case StickerRarity.Epico:
                 return valueEpico;
@@ -59,6 +60,68 @@ public class StickerData : ScriptableObject
             default:
                 return valueComum;
         }
+    }
+
+    /// <summary>
+    /// Descricao do sticker com o valor de efeito correspondente a raridade
+    /// atual (Comum / Epico / Lendario), preservando o conceito configurado.
+    /// </summary>
+    public string GetDescriptionFor(StickerRarity tier)
+    {
+        string effectLine = BuildEffectLineFor(tier);
+        if (string.IsNullOrEmpty(effectLine))
+            return description;
+
+        string concept = ExtractConcept(description);
+        return string.IsNullOrEmpty(concept)
+            ? effectLine
+            : $"{concept}\n\n{effectLine}";
+    }
+
+    private string BuildEffectLineFor(StickerRarity tier)
+    {
+        int pct = Mathf.RoundToInt(EffectValueFor(tier) * 100f);
+        if (pct <= 0)
+            return null;
+
+        switch (effectKind)
+        {
+            case StickerEffectKind.AfkGoo:
+                return $"Efeito (Bônus AFK da Cama): +{pct}% de Gosma AFK.";
+            case StickerEffectKind.ClickGoo:
+                return $"Efeito (Gosma por Clique): +{pct}% de Gosma por Clique.";
+            case StickerEffectKind.FurnitureDiscount:
+                return $"Efeito (Desconto no Upgrade dos Móveis): {pct}% de desconto em upgrades de móveis.";
+            case StickerEffectKind.CritChance:
+                return $"Efeito (Chance Crítica da Cômoda): +{pct}% de Chance Crítica.";
+            case StickerEffectKind.FunDuration:
+                return $"Efeito (Tempo do Bônus de Diversão): +{pct}% do tempo.";
+            case StickerEffectKind.EventChance:
+                return $"Efeito (Eventos Aleatórios): +{pct}% de chance de eventos aleatórios ocorrerem.";
+            case StickerEffectKind.FoodDuration:
+                return $"Efeito (Tempo de Efeito da Comida): +{pct}% do tempo.";
+            case StickerEffectKind.ComodoDiscount:
+                return $"Efeito (Desconto no Custo do Cômodo): -{pct}% no custo de avanço do nível do Cômodo.";
+            case StickerEffectKind.ClickBase:
+                return $"Efeito (Clique-Base Fixo): Adiciona ao Clique-Base do Cômodo e +{pct}% de Gosma por Clique.";
+            case StickerEffectKind.EuforiaAfk:
+                return $"Efeito (AFK Supremo): Aumenta a geração AFK de gosma em +{pct}% enquanto o bônus de Euforia estiver ativo.";
+            default:
+                return null;
+        }
+    }
+
+    private static string ExtractConcept(string fullDescription)
+    {
+        if (string.IsNullOrEmpty(fullDescription))
+            return string.Empty;
+
+        int idx = fullDescription.IndexOf("\n\nEfeito", System.StringComparison.Ordinal);
+        if (idx < 0)
+            idx = fullDescription.IndexOf("\nEfeito", System.StringComparison.Ordinal);
+        return idx >= 0
+            ? fullDescription.Substring(0, idx).TrimEnd()
+            : fullDescription.Trim();
     }
 
     /// <summary>Cores das raridades usadas no selo do popup.</summary>

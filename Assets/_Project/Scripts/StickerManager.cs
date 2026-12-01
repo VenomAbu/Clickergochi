@@ -9,8 +9,6 @@ using UnityEngine;
 /// ordenados por order) e soma o valor do efeito por tipo; os sistemas
 /// consultam as propriedades no ponto de uso. O estado de posse vem de
 /// StickerCollection, entao abrir um pacote reflete nos efeitos na hora.
-/// Pendente: Trevo da Sorte (Chance de Eventos) — o sistema de eventos
-/// aleatorios ainda nao existe no jogo.
 /// </summary>
 public static class StickerManager
 {
@@ -57,6 +55,9 @@ public static class StickerManager
 
     /// <summary>Bonus de Gosma AFK durante a Euforia (Bolo de Morango).</summary>
     public static float EuforiaAfkBonusFraction => Sum(StickerEffectKind.EuforiaAfk);
+
+    /// <summary>Bonus de chance/frequencia de eventos aleatorios (Trevo da Sorte).</summary>
+    public static float EventChanceBonusFraction => Sum(StickerEffectKind.EventChance);
 
     private static float Sum(StickerEffectKind kind)
     {

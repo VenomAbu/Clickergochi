@@ -149,7 +149,19 @@ public sealed class ParachutePresentController : MonoBehaviour, IPointerClickHan
     {
         while (true)
         {
-            yield return new WaitForSeconds(spawnInterval);
+            // Bonus de eventos aleatorios (comida Macarrao Cremoso + sticker
+            // Trevo da Sorte) aumentam a frequencia de aparicao do presente.
+            float elapsed = 0f;
+            while (elapsed < spawnInterval)
+            {
+                float foodBonus = FoodBonusManager.Instance != null
+                    ? FoodBonusManager.Instance.EventChanceBonus
+                    : 0f;
+                float rate = (1f + foodBonus) * (1f + StickerManager.EventChanceBonusFraction);
+                elapsed += Time.deltaTime * Mathf.Max(0.1f, rate);
+                yield return null;
+            }
+
             SpawnNow();
 
             while (_active || _destroying)

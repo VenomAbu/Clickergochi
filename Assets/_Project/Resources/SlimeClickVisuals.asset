@@ -1,0 +1,17 @@
+%YAML 1.1
+%TAG !u! tag:unity3d.com,2011:
+--- !u!114 &11400000
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 0}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 4d4ac38ab20b5cd4a9987bcf7de3f48d, type: 3}
+  m_Name: SlimeClickVisuals
+  m_EditorClassIdentifier: Assembly-CSharp::SlimeClickVisualsAsset
+  slashIcon: {fileID: 3661625833647683014, guid: 1b1c99eff73984f4085d4753b555549b, type: 3}
+  whiteCircle: {fileID: -2675244452250869674, guid: 2c80177fbcfb7e242a151f1686942c12, type: 3}
+  font: {fileID: 11400000, guid: d79e8e14e64035144ab99d5262aa02a1, type: 2}

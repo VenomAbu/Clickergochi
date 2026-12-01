@@ -87,7 +87,7 @@ public class FurnitureManager : MonoBehaviour
     [SerializeField, Min(1)] private int maxLevelGainPerComodo = 5;
 
     [Header("Efeitos")]
-    [Tooltip("Multiplicador do clique critico sobre o clique-base (GDD nao define; definido 5x).")]
+    [Tooltip("Multiplicador do clique critico sobre o valor do clique normal (padrao 5x).")]
     [SerializeField, Min(1f)] private float critMultiplier = 5f;
 
     [Header("Producao da Cama (com o jogo aberto)")]
@@ -125,6 +125,8 @@ public class FurnitureManager : MonoBehaviour
         { FurnitureKind.Dresser, FurnitureKind.Mesa, FurnitureKind.Pia };
 
     public int MaxComodoLevel => maxComodoLevel;
+    public int FurnitureLevelCap => furnitureLevelCap;
+    public int MaxLevelGainPerComodo => maxLevelGainPerComodo;
     public float CritMultiplier => critMultiplier;
 
     private void Awake()
@@ -434,8 +436,20 @@ public class FurnitureManager : MonoBehaviour
     {
         if (!IsUnlocked(kind))
             return 0;
+        return FurnitureMaxLevelAt(kind, RoomLevel(RoomOf(kind)));
+    }
+
+    /// <summary>
+    /// Nivel maximo que o movel tera quando a sala dele estiver em roomLevel.
+    /// Retorna 0 se o movel ainda nao tiver sido desbloqueado naquele nivel.
+    /// </summary>
+    public int FurnitureMaxLevelAt(FurnitureKind kind, int roomLevel)
+    {
+        int unlock = UnlockLevel(kind);
+        if (roomLevel < unlock)
+            return 0;
         return Mathf.Min(furnitureLevelCap,
-            (RoomLevel(RoomOf(kind)) - UnlockLevel(kind) + 1) * maxLevelGainPerComodo);
+            (roomLevel - unlock + 1) * maxLevelGainPerComodo);
     }
 
     /// <summary>Custo do proximo nivel. -1 se bloqueado ou no maximo.</summary>
@@ -696,7 +710,7 @@ public class FurnitureManager : MonoBehaviour
         Debug.Log($"[FurnitureManager] Gosma offline: +{amount:0.##} em {elapsed / 60f:0.#} min (Cama {BedGooPerSecond:0.##} gosma/s).");
 
         if (showFeedback && amount >= 1f)
-            PopupController.Instance?.ShowOfflineGain(amount);
+            PopupController.Instance?.ShowOfflineGain(amount, elapsed);
     }
 
     /// <summary>

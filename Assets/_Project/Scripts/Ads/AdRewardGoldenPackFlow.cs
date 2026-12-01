@@ -126,6 +126,7 @@ public sealed class AdRewardGoldenPackFlow : MonoBehaviour
         if (adButton == null)
             return;
 
+        SaveManager.Instance?.CheckDailyReset();
         DailyReward reward = CurrentDailyReward();
         pendingReward = reward;
         adButton.SetConfirmationTexts("Assistir anúncio?", MessageFor(reward), "Assistir");
@@ -206,10 +207,10 @@ public sealed class AdRewardGoldenPackFlow : MonoBehaviour
     }
 
     // =========================================
-    // CONTADOR DIARIO
+    // CONTADOR DIARIO (VIRA AS 07:00 LOCAL)
     // =========================================
 
-    private static string Today() => DateTime.Now.ToString("yyyy-MM-dd");
+    private static string Today() => DailyResetSchedule.CurrentResetDay();
 
     private static DailyReward CurrentDailyReward()
     {

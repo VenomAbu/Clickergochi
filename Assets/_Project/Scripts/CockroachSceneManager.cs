@@ -265,11 +265,12 @@ public class CockroachSceneManager : MonoBehaviour
             if (candidate == null)
                 break;
 
-            // Eventos aleatorios: chance base multiplicada pelo bônus de
-            // comida (Macarrao Cremoso). Falhou = nao ocorre neste ciclo;
-            // o proximo Maintain (0.5s) tenta de novo.
+            // Eventos aleatorios: chance base multiplicada pelo bonus de
+            // comida (Macarrao Cremoso) e do sticker Trevo da Sorte.
+            // Falhou = nao ocorre neste ciclo; o proximo Maintain (0.5s) tenta de novo.
             float chance = Mathf.Clamp01(baseEventChance
-                * (1f + FoodBonusManager.Instance.EventChanceBonus));
+                * (1f + FoodBonusManager.Instance.EventChanceBonus)
+                * (1f + StickerManager.EventChanceBonusFraction));
             if (UnityEngine.Random.value > chance)
                 break;
 

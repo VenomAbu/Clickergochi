@@ -19859,7 +19859,12 @@ MonoBehaviour:
   m_Name: 
   m_EditorClassIdentifier: Assembly-CSharp::RoomController
   levelBar: {fileID: 0}
-  levelBarTotal: 55
+  lockedFurnitureColor: {r: 0.42, g: 0.42, b: 0.42, a: 1}
+  lockedRoomBgColor: {r: 0.75, g: 0.75, b: 0.75, a: 1}
+  lockedRoomFontSize: 50
+  lockedRoomOutlineWidth: 0.22
+  blockIconOverride: {fileID: 0}
+  lockedRoomFontOverride: {fileID: 0}
 --- !u!114 &891810816
 MonoBehaviour:
   m_ObjectHideFlags: 0
@@ -20611,6 +20616,8 @@ MonoBehaviour:
   descriptionTMP: {fileID: 307528807}
   priceTMP: {fileID: 114827742}
   popupController: {fileID: 765499736}
+  punchDuration: 0.34
+  punchStrength: 0.18
 --- !u!114 &911315351
 MonoBehaviour:
   m_ObjectHideFlags: 0
@@ -24673,7 +24680,12 @@ MonoBehaviour:
   m_Name: 
   m_EditorClassIdentifier: Assembly-CSharp::RoomController
   levelBar: {fileID: 0}
-  levelBarTotal: 55
+  lockedFurnitureColor: {r: 0.42, g: 0.42, b: 0.42, a: 1}
+  lockedRoomBgColor: {r: 0.75, g: 0.75, b: 0.75, a: 1}
+  lockedRoomFontSize: 50
+  lockedRoomOutlineWidth: 0.22
+  blockIconOverride: {fileID: 0}
+  lockedRoomFontOverride: {fileID: 0}
 --- !u!114 &1132252554
 MonoBehaviour:
   m_ObjectHideFlags: 0
@@ -31612,14 +31624,14 @@ RectTransform:
   m_ConstrainProportionsScale: 0
   m_Children:
   - {fileID: 3747637328541090384}
-  - {fileID: 3747637328011531512}
   - {fileID: 3747637328960293932}
+  - {fileID: 3747637328011531512}
   m_Father: {fileID: 839280593}
   m_LocalEulerAnglesHint: {x: 0, y: 0, z: 0}
   m_AnchorMin: {x: 0.5, y: 0}
   m_AnchorMax: {x: 0.5, y: 1}
   m_AnchoredPosition: {x: 0, y: 0}
-  m_SizeDelta: {x: 806.0166, y: -548.02356}
+  m_SizeDelta: {x: 806.0166, y: -308.02356}
   m_Pivot: {x: 0.5, y: 0.5}
 --- !u!114 &1597276078
 MonoBehaviour:
@@ -31655,7 +31667,7 @@ MonoBehaviour:
   m_ChildAlignment: 4
   m_StartCorner: 0
   m_StartAxis: 0
-  m_CellSize: {x: 750, y: 220}
+  m_CellSize: {x: 750, y: 300}
   m_Spacing: {x: 90.4, y: 17.3}
   m_Constraint: 0
   m_ConstraintCount: 2
@@ -33483,7 +33495,12 @@ MonoBehaviour:
   m_Name: 
   m_EditorClassIdentifier: Assembly-CSharp::RoomController
   levelBar: {fileID: 0}
-  levelBarTotal: 55
+  lockedFurnitureColor: {r: 0.42, g: 0.42, b: 0.42, a: 1}
+  lockedRoomBgColor: {r: 0.75, g: 0.75, b: 0.75, a: 1}
+  lockedRoomFontSize: 50
+  lockedRoomOutlineWidth: 0.22
+  blockIconOverride: {fileID: 0}
+  lockedRoomFontOverride: {fileID: 0}
 --- !u!114 &1670742540
 MonoBehaviour:
   m_ObjectHideFlags: 0
@@ -34502,8 +34519,8 @@ MonoBehaviour:
   m_faceColor:
     serializedVersion: 2
     rgba: 4294967295
-  m_fontSize: 54
-  m_fontSizeBase: 54
+  m_fontSize: 48
+  m_fontSizeBase: 48
   m_fontWeight: 400
   m_enableAutoSizing: 0
   m_fontSizeMin: 18
@@ -41198,6 +41215,8 @@ MonoBehaviour:
   startComodoLevel: 1
   maxComodoLevel: 100
   comodoBaseCost: 1000
+  cozinhaUnlockLevel: 30
+  banheiroUnlockLevel: 30
   furnitureLevelCap: 100
   maxLevelGainPerComodo: 5
   critMultiplier: 5
@@ -43357,8 +43376,8 @@ RectTransform:
   m_LocalEulerAnglesHint: {x: 0, y: 0, z: 0}
   m_AnchorMin: {x: 0, y: 1}
   m_AnchorMax: {x: 0, y: 1}
-  m_AnchoredPosition: {x: 403.0083, y: -347.3}
-  m_SizeDelta: {x: 750, y: 220}
+  m_AnchoredPosition: {x: 403.0083, y: -784.6}
+  m_SizeDelta: {x: 750, y: 300}
   m_Pivot: {x: 0.5, y: 0.5}
 --- !u!224 &3747637328541090384
 RectTransform:
@@ -43380,8 +43399,8 @@ RectTransform:
   m_LocalEulerAnglesHint: {x: 0, y: 0, z: 0}
   m_AnchorMin: {x: 0, y: 1}
   m_AnchorMax: {x: 0, y: 1}
-  m_AnchoredPosition: {x: 403.0083, y: -110}
-  m_SizeDelta: {x: 750, y: 220}
+  m_AnchoredPosition: {x: 403.0083, y: -150}
+  m_SizeDelta: {x: 750, y: 300}
   m_Pivot: {x: 0.5, y: 0.5}
 --- !u!224 &3747637328960293932
 RectTransform:
@@ -43403,8 +43422,8 @@ RectTransform:
   m_LocalEulerAnglesHint: {x: 0, y: 0, z: 0}
   m_AnchorMin: {x: 0, y: 1}
   m_AnchorMax: {x: 0, y: 1}
-  m_AnchoredPosition: {x: 403.0083, y: -584.6}
-  m_SizeDelta: {x: 750, y: 220}
+  m_AnchoredPosition: {x: 403.0083, y: -467.3}
+  m_SizeDelta: {x: 750, y: 300}
   m_Pivot: {x: 0.5, y: 0.5}
 --- !u!224 &4112171626126088174
 RectTransform:

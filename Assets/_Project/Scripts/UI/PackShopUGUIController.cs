@@ -108,6 +108,7 @@ public class PackShopUGUIController : MonoBehaviour
     private float swayZ;
     private Coroutine swayCoroutine;
     private Coroutine openCoroutine;
+    private readonly List<Coroutine> starCoroutines = new();
     private RectTransform starContainer;
     private GameObject clickBlocker;
 
@@ -158,12 +159,14 @@ public class PackShopUGUIController : MonoBehaviour
     {
         StopAnimations();
         StopResultAnimations();
+        ClearStars();
         StopPackAudio();
     }
 
     private void OnDestroy()
     {
         StopResultAnimations();
+        ClearStars();
         StopPackAudio();
         DestroyRuntimeMaterial(comunState);
         DestroyRuntimeMaterial(goldenState);
@@ -472,13 +475,20 @@ public class PackShopUGUIController : MonoBehaviour
             img.raycastTarget = false;
 
             float spin = UnityEngine.Random.Range(-240f, 240f);
-            StartCoroutine(StarRoutine(star, rt, img, direction * distance, spin));
+            starCoroutines.Add(StartCoroutine(
+                StarRoutine(star, rt, img, direction * distance, spin)));
         }
     }
 
     private IEnumerator StarRoutine(GameObject star, RectTransform rt, Image img,
         Vector2 delta, float spin)
     {
+        // ClearStars() pode destruir as estrelas no meio da animacao (abrir
+        // outro pacote/fechar a tela). Sem esta guarda o RectTransform ja
+        // destruido gerava MissingReferenceException no proximo frame.
+        if (star == null || rt == null || img == null)
+            yield break;
+
         Vector2 start = Vector2.zero;
         Vector3 startEuler = rt.localRotation.eulerAngles;
         Color startColor = img.color;
@@ -499,6 +509,9 @@ public class PackShopUGUIController : MonoBehaviour
             img.color = c;
 
             yield return null;
+
+            if (star == null || rt == null || img == null)
+                yield break;
         }
 
         if (star != null)
@@ -519,6 +532,15 @@ public class PackShopUGUIController : MonoBehaviour
 
     private void ClearStars()
     {
+        // As rotinas ainda podem estar acessando os RectTransforms que serao
+        // destruidos abaixo; paramos todas antes de limpar o container.
+        for (int i = 0; i < starCoroutines.Count; i++)
+        {
+            if (starCoroutines[i] != null)
+                StopCoroutine(starCoroutines[i]);
+        }
+        starCoroutines.Clear();
+
         if (starContainer == null)
             return;
         for (int i = starContainer.childCount - 1; i >= 0; i--)

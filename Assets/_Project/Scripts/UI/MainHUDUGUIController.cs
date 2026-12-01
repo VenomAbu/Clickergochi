@@ -69,6 +69,7 @@ public class MainHUDUGUIController : MonoBehaviour
     private bool _temporaryEuphoriaVisual;
     private bool _multiplierTextVisible;
     private float _euphoriaCheckTimer;
+    private SlimeClickFeedbackFX _slimeClickFX;
 
     private RoomController[] _roomControllers = new RoomController[0];
     private FurnitureManager _furniture;
@@ -179,6 +180,15 @@ public class MainHUDUGUIController : MonoBehaviour
             if (t != null)
                 multiplierText = t.GetComponent<TMP_Text>();
         }
+        if (multiplierText != null)
+        {
+            // Mantem producao automatica + multiplicador ("1.2K/s | x500") em
+            // uma linha legivel dentro da largura do SlimeConter.
+            multiplierText.textWrappingMode = TextWrappingModes.NoWrap;
+            multiplierText.enableAutoSizing = true;
+            multiplierText.fontSizeMin = 14f;
+            multiplierText.fontSizeMax = Mathf.Max(14f, multiplierText.fontSize);
+        }
         if (slimeBgGoldSprite == null)
         {
             foreach (Sprite sprite in Resources.FindObjectsOfTypeAll<Sprite>())
@@ -235,6 +245,7 @@ public class MainHUDUGUIController : MonoBehaviour
             relay.Init(this);
             // O pop de escala vale para a imagem da slime (irmã do botão).
             relay.popTarget = t.parent != null ? t.parent.Find("RawImage") : null;
+            AttachSlimeClickFX(t.parent != null ? t.parent : t, t as RectTransform);
             relays++;
         }
 
@@ -252,6 +263,7 @@ public class MainHUDUGUIController : MonoBehaviour
             if (fallback == null)
                 fallback = t.gameObject.AddComponent<SlimeClickRelay>();
             fallback.Init(this);
+            AttachSlimeClickFX(t.parent != null ? t.parent : t, t as RectTransform);
             relays++;
         }
 
@@ -445,12 +457,18 @@ public class MainHUDUGUIController : MonoBehaviour
             return;
 
         bool realEuphoria = slimeManager.IsEuphoric;
-        // O visual dourado tambem vale para o bonus do presente. O TMP do
-        // SlimeConter mostra o bonus quando ativo e, na falta dele, o da
-        // euforia real.
+        // O visual dourado vale para a euforia real e o bonus do presente.
         bool euphoric = _temporaryEuphoriaVisual || realEuphoria;
         bool hasBonusMultiplier = !string.IsNullOrEmpty(_bonusMultiplierText);
-        bool showMultiplier = hasBonusMultiplier || realEuphoria;
+        bool hasBonus = hasBonusMultiplier || realEuphoria;
+
+        FurnitureManager furniture = _furniture != null
+            ? _furniture
+            : FurnitureManager.Instance;
+        float autoRate = furniture != null ? furniture.BedGooPerSecond : 0f;
+        bool hasAutoProduction = autoRate > 0f;
+
+        bool showMultiplier = hasAutoProduction || hasBonus;
         bool stateChanged = force || euphoric != _euphoriaActive ||
             showMultiplier != _multiplierTextVisible;
 
@@ -480,28 +498,63 @@ public class MainHUDUGUIController : MonoBehaviour
                 multiplierText.gameObject.SetActive(showMultiplier);
         }
 
-        // Atualiza mesmo sem troca de estado: o tier da euforia muda a cada
-        // 25% de carga, entao o multiplicador pode mudar com o tempo.
+        // Atualiza mesmo sem troca de estado: o tier da euforia e a taxa
+        // automatica (com buffs de comida/sticker/euforia) mudam com o tempo.
         if (showMultiplier && multiplierText != null)
         {
-            multiplierText.text = hasBonusMultiplier
+            string autoPart = hasAutoProduction
+                ? FormatAutoProduction(autoRate)
+                : null;
+            string bonusPart = hasBonusMultiplier
                 ? _bonusMultiplierText
-                : "x" + slimeManager.EuphoriaMultiplier()
-                    .ToString("0.##", System.Globalization.CultureInfo.InvariantCulture);
+                : realEuphoria
+                    ? "x" + slimeManager.EuphoriaMultiplier()
+                        .ToString("0.##", System.Globalization.CultureInfo.InvariantCulture)
+                    : null;
+
+            if (autoPart != null && bonusPart != null)
+                multiplierText.text = $"{autoPart} | {bonusPart}";
+            else
+                multiplierText.text = autoPart ?? bonusPart;
         }
+    }
+
+    private static string FormatAutoProduction(float rate)
+    {
+        string value = rate < 1000f
+            ? rate.ToString("0.#", System.Globalization.CultureInfo.InvariantCulture)
+            : FurnitureShopUI.FormatCompact(rate);
+        return $"{value}/s";
     }
 
     // =========================================
     // CLIQUE NA SLIME (chamado pelo SlimeClickRelay)
     // =========================================
 
+    private void AttachSlimeClickFX(Transform host, RectTransform centerRef)
+    {
+        if (host == null)
+            return;
+
+        SlimeClickFeedbackFX fx = host.GetComponent<SlimeClickFeedbackFX>();
+        if (fx == null)
+            fx = host.gameObject.AddComponent<SlimeClickFeedbackFX>();
+        fx.Configure(centerRef, slimeRoot);
+        if (_slimeClickFX == null)
+            _slimeClickFX = fx;
+    }
+
     public void OnSlimePointerDown()
     {
+        float gain = 0f;
+        bool wasCritical = false;
         if (slimeManager != null)
         {
-            slimeManager.RegisterClick();
+            gain = slimeManager.RegisterClick();
+            wasCritical = slimeManager.LastClickWasCritical;
             PullFromManager();
         }
+        _slimeClickFX?.Play(gain, wasCritical);
         PlaySlimeHit();
         GameAudioManager.Instance?.PlaySlime();
     }

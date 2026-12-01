@@ -283,8 +283,8 @@ public class FoodShopUGUIController : MonoBehaviour
     }
 
     /// <summary>
-    /// Habilita o comprar so quando da para comer (TP3: Fome abaixo de
-    /// 100%) e para pagar (GDD: so com gosma suficiente).
+    /// Habilita o comprar so quando da para comer (Fome abaixo de 96%)
+    /// e para pagar (GDD: so com gosma suficiente).
     /// </summary>
     private void RefreshButtons()
     {

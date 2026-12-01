@@ -349,6 +349,10 @@ public class FurnitureShopUI
         }
     }
 
+    /// <summary>Texto somente do efeito atual do movel.</summary>
+    public static string CurrentEffectText(FurnitureKind kind, int level)
+        => EffectAt(kind, level);
+
     /// <summary>Texto do efeito atual (e proximo nivel, quando existir).</summary>
     public static string BuildEffectText(FurnitureKind kind, int level)
     {

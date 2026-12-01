@@ -40,6 +40,10 @@ public static class StickerCollection
     private static void Notify()
         => Changed?.Invoke();
 
+    /// <summary>Notifica ouvintes (album e bolinhas de "novo") apos reset diario no SaveManager.</summary>
+    public static void NotifyExternalChange()
+        => Notify();
+
     public static bool IsOwned(StickerData sticker)
     {
         if (sticker == null)
@@ -67,7 +71,10 @@ public static class StickerCollection
         {
             StickerRaritySave entry = rarities[i];
             if (entry != null && string.Equals(entry.key, key, StringComparison.Ordinal))
-                return (StickerRarity)Mathf.Clamp(entry.rarity, 0, 2);
+            {
+                int minTier = (int)sticker.rarity;
+                return (StickerRarity)Mathf.Clamp(entry.rarity, minTier, 2);
+            }
         }
         return sticker.rarity;
     }

@@ -27,10 +27,11 @@ public class PopupStickerController : MonoBehaviour
         stickerImage.sprite = stickerData.stickerImage;
         stickerImage.enabled = stickerData.stickerImage != null;
 
-        // A raridade sai da descricao e vai para o selo proprio no popup.
-        descriptionTMP.text = stickerData.description;
-
         StickerRarity tier = StickerCollection.EffectiveRarity(stickerData);
+
+        // A raridade sai da descricao e vai para o selo proprio no popup; o
+        // valor do efeito acompanha a raridade efetiva apos repeticoes.
+        descriptionTMP.text = stickerData.GetDescriptionFor(tier);
 
         if (rarityBackground != null)
             rarityBackground.color = stickerData.GetRarityColorFor(tier);

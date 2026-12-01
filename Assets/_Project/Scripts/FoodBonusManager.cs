@@ -42,13 +42,16 @@ public class FoodBonusManager : MonoBehaviour
     /// <summary>Disparado quando buffs expiram ou um alimento e consumido.</summary>
     public event Action StateChanged;
 
-    /// <summary>Pode comer? Regra do TP3: sem comer com a Fome em 100%.</summary>
+    /// <summary>Limite maximo de fome (96%) para liberar a compra de comida.</summary>
+    public const float MaxHungerToEat = 0.96f;
+
+    /// <summary>Pode comer? Apenas quando a Fome esta abaixo de 96%.</summary>
     public bool CanEat
     {
         get
         {
             SlimeManager slime = SlimeManager.Instance;
-            return slime != null && slime.Hunger < 1f;
+            return slime != null && slime.Hunger < MaxHungerToEat;
         }
     }
 
@@ -120,7 +123,7 @@ public class FoodBonusManager : MonoBehaviour
             return false;
 
         SlimeManager slime = SlimeManager.Instance;
-        if (slime == null || slime.Hunger >= 1f)
+        if (slime == null || slime.Hunger >= MaxHungerToEat)
             return false;
 
         if (!slime.SpendGoo(tier.price))

@@ -105,7 +105,9 @@ public class ParachuteEventManager : MonoBehaviour
             return;
 
         float chance = Mathf.Clamp01(
-            spawnChance * (1f + FoodBonusManager.Instance.EventChanceBonus));
+            spawnChance
+            * (1f + FoodBonusManager.Instance.EventChanceBonus)
+            * (1f + StickerManager.EventChanceBonusFraction));
         if (UnityEngine.Random.value <= chance)
             Spawn();
     }

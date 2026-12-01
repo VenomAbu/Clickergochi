@@ -1,4 +1,7 @@
 {
+  "externalDependencyManager": {
+    "version": "2.1.1"
+  },
   "unityPackage": {
     "displayName": "Unity Package",
     "packageURL": "https://github.com/ironsource-mobile/Unity-sdk/raw/master/${VERSION}/UnityLevelPlay_v${VERSION}.unitypackage",
@@ -2752,11 +2755,21 @@
     },
     "Line": {
       "displayName": "Line",
-      "isNew": true,
       "dependencyXmlURL": "https://s3.amazonaws.com/ssa.public/Dependencies-xmls/Line/${VERSION}/ISLineAdapterDependencies.xml",
       "dependencyXmlFileName": "ISLineAdapterDependencies.xml",
       "SKAdNetworkIdXmlURL": "https://s3.amazonaws.com/ssa.public/Unity/SKAdNetwork-IDs/All/skadnetworks.line.plist.xml",
       "versions": {
+        "5.14.0.0": {
+          "ironSourceSdkVersion": "[9.0.0, 10.0[",
+          "android": {
+            "adapterVersion": "5.7.0",
+            "adNetworkVersion": "3.2.0"
+          },
+          "ios": {
+            "adapterVersion": "5.10.0.0",
+            "adNetworkVersion": "3.1.2"
+          }
+        },
         "5.13.0.0": {
           "ironSourceSdkVersion": "[9.0.0, 10.0[",
           "android": {
@@ -4778,7 +4791,6 @@
     },
     "PubMatic": {
       "displayName": "PubMatic",
-      "isNew": true,
       "dependencyXmlURL": "https://s3.amazonaws.com/ssa.public/Dependencies-xmls/PubMatic/${VERSION}/ISPubMaticAdapterDependencies.xml",
       "dependencyXmlFileName": "ISPubMaticAdapterDependencies.xml",
       "SKAdNetworkIdXmlURL": "https://s3.amazonaws.com/ssa.public/Unity/SKAdNetwork-IDs/All/skadnetworks.pubmatic.plist.xml",
@@ -5842,7 +5854,6 @@
     },
     "YSO": {
       "displayName": "YSO",
-      "isNew": true,
       "dependencyXmlURL": "https://s3.amazonaws.com/ssa.public/Dependencies-xmls/YSO/${VERSION}/ISYSOAdapterDependencies.xml",
       "dependencyXmlFileName": "ISYSOAdapterDependencies.xml",
       "SKAdNetworkIdXmlURL": "https://s3.amazonaws.com/ssa.public/Unity/SKAdNetwork-IDs/All/skadnetworks.yso.plist.xml",

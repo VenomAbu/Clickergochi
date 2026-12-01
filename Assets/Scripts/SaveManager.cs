@@ -15,6 +15,9 @@ public class SaveManager : MonoBehaviour
     private bool savePending;
     private float saveAt;
     private float firstSaveRequestAt;
+    private float nextDailyResetCheckAt;
+
+    private const float DailyResetCheckIntervalSeconds = 5f;
 
     /// <summary>Notifica quando os dados serão carregados ou criados.</summary>
     public event Action<SaveData> SaveDataLoaded;
@@ -55,7 +58,14 @@ public class SaveManager : MonoBehaviour
 
     private void Update()
     {
-        if (!savePending || Time.realtimeSinceStartup < saveAt)
+        float now = Time.realtimeSinceStartup;
+        if (initialized && now >= nextDailyResetCheckAt)
+        {
+            nextDailyResetCheckAt = now + DailyResetCheckIntervalSeconds;
+            CheckDailyReset();
+        }
+
+        if (!savePending || now < saveAt)
             return;
 
         savePending = false;
@@ -145,8 +155,109 @@ public class SaveManager : MonoBehaviour
             Debug.Log("No save file found, creating new save data.");
         }
 
+        ApplyDailyResetInternal(saveData, false, out bool resetPersistedNeeded, out bool stickersCleared);
+        if (resetPersistedNeeded)
+            RequestSave();
+
         SaveDataLoaded?.Invoke(saveData);
         SaveDataChanged?.Invoke(saveData);
+        if (stickersCleared)
+            StickerCollection.NotifyExternalChange();
+    }
+
+    /// <summary>
+    /// Verifica se o relogio cruzou as 07:00 de um novo ciclo diario.
+    /// Quando vira o ciclo, zera as recompensas diarias de anuncio e todos
+    /// os stickers que o jogador possuia.
+    /// </summary>
+    public bool CheckDailyReset()
+    {
+        EnsureInitialized();
+        if (saveData == null)
+            return false;
+
+        bool changed = ApplyDailyResetInternal(saveData, true, out bool persistNeeded, out bool stickersCleared);
+        if (persistNeeded)
+            WriteSave();
+        else if (changed)
+            SaveDataChanged?.Invoke(saveData);
+
+        if (stickersCleared)
+            StickerCollection.NotifyExternalChange();
+
+        return changed;
+    }
+
+    private static bool ApplyDailyResetInternal(
+        SaveData data,
+        bool isRuntimeCheck,
+        out bool persistNeeded,
+        out bool stickersCleared)
+    {
+        persistNeeded = false;
+        stickersCleared = false;
+        if (data == null)
+            return false;
+
+        string currentDay = DailyResetSchedule.CurrentResetDay();
+        bool changed = false;
+
+        // 1. Recompensas de anuncio (vira todo dia as 07:00 local).
+        if (!string.IsNullOrEmpty(data.adRewardDay) &&
+            !string.Equals(data.adRewardDay, currentDay, StringComparison.Ordinal))
+        {
+            data.adRewardDay = "";
+            data.adRewardWatchedCount = 0;
+            changed = true;
+            persistNeeded = true;
+            Debug.Log($"[DailyReset 07:00] Recompensas diarias de anuncio resetadas para o ciclo {currentDay}.");
+        }
+
+        // 2. Stickers do album (todos os stickers conquistados sao resetados as 07:00).
+        bool hasAnyStickerData =
+            (data.ownedStickers != null && data.ownedStickers.Count > 0) ||
+            (data.stickerRarities != null && data.stickerRarities.Count > 0) ||
+            (data.seenStickers != null && data.seenStickers.Count > 0);
+
+        if (string.IsNullOrEmpty(data.stickerResetDay))
+        {
+            bool crossedSinceLastSave = !isRuntimeCheck &&
+                DailyResetSchedule.TryGetLastSaveResetDay(data, out string lastSaveDay) &&
+                !string.Equals(lastSaveDay, currentDay, StringComparison.Ordinal);
+
+            if (crossedSinceLastSave && hasAnyStickerData)
+            {
+                ClearStickersOnData(data);
+                stickersCleared = true;
+                changed = true;
+                Debug.Log($"[DailyReset 07:00] Stickers resetados (ultimo save no ciclo anterior -> {currentDay}).");
+            }
+
+            data.stickerResetDay = currentDay;
+            persistNeeded = true;
+        }
+        else if (!string.Equals(data.stickerResetDay, currentDay, StringComparison.Ordinal))
+        {
+            if (hasAnyStickerData)
+            {
+                ClearStickersOnData(data);
+                stickersCleared = true;
+                Debug.Log($"[DailyReset 07:00] Todos os stickers foram resetados para o ciclo {currentDay}.");
+            }
+
+            data.stickerResetDay = currentDay;
+            changed = true;
+            persistNeeded = true;
+        }
+
+        return changed;
+    }
+
+    private static void ClearStickersOnData(SaveData data)
+    {
+        data.ownedStickers?.Clear();
+        data.stickerRarities?.Clear();
+        data.seenStickers?.Clear();
     }
 
     private void EnsureInitialized()
@@ -161,8 +272,21 @@ public class SaveManager : MonoBehaviour
 
     private void OnApplicationPause(bool paused)
     {
-        if (paused && initialized && savePending)
-            Save();
+        if (paused)
+        {
+            if (initialized && savePending)
+                Save();
+        }
+        else if (initialized)
+        {
+            CheckDailyReset();
+        }
+    }
+
+    private void OnApplicationFocus(bool hasFocus)
+    {
+        if (hasFocus && initialized)
+            CheckDailyReset();
     }
 
     private void OnApplicationQuit()

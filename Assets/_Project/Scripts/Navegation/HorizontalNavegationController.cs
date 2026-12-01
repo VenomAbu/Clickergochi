@@ -252,7 +252,8 @@ public class HorizontalNavegationController : MonoBehaviour,
             navigationPanels.Length <= 1)
             return;
 
-        // Sala trancada e pulada: a seta so leva a uma sala destrancada.
+        // Navega para a proxima sala na direcao (incluindo salas bloqueadas,
+        // que aparecem em preto e branco para o jogador explorar).
         if (!TryGetTargetIndex(direction, out int nextIndex))
             return;
 
@@ -749,10 +750,6 @@ public class HorizontalNavegationController : MonoBehaviour,
         if (index < 0 || index >= navigationPanels.Length)
             return;
 
-        // Sala trancada nao e restaurada (fluxo de anuncio): mantem a atual.
-        if (!IsRoomUnlockedIndex(index))
-            return;
-
         // Cancela qualquer transicao/swipe em andamento antes de restaurar.
         if (transitionCoroutine != null)
         {
@@ -830,9 +827,8 @@ public class HorizontalNavegationController : MonoBehaviour,
     }
 
     /// <summary>
-    /// Procura, na direcao pedida, a proxima sala destrancada (a atual
-    /// sempre conta como acessivel). Retorna false quando nenhuma outra
-    /// sala da direcao esta liberada — seta e arrasto ficam sem efeito.
+    /// Procura, na direcao pedida, o proximo painel valido. Todas as salas
+    /// (inclusive bloqueadas) ficam acessiveis na navegacao horizontal.
     /// </summary>
     private bool TryGetTargetIndex(int direction, out int index)
     {
@@ -850,7 +846,7 @@ public class HorizontalNavegationController : MonoBehaviour,
             if (candidate < 0)
                 candidate = navigationPanels.Length - 1;
 
-            if (IsRoomUnlockedIndex(candidate))
+            if (navigationPanels[candidate] != null)
             {
                 index = candidate;
                 return true;
@@ -858,22 +854,6 @@ public class HorizontalNavegationController : MonoBehaviour,
         }
 
         return false;
-    }
-
-    /// <summary>O indice aponta para uma sala destrancada?</summary>
-    private bool IsRoomUnlockedIndex(int index)
-    {
-        if (navigationPanels == null ||
-            index < 0 ||
-            index >= navigationPanels.Length ||
-            navigationPanels[index] == null)
-            return false;
-
-        // A sala em que o jogador esta sempre conta como acessivel.
-        if (index == currentPanelIndex)
-            return true;
-
-        return FurnitureManager.Instance.IsRoomUnlocked(RoomAt(index));
     }
 
     /// <summary>Confirma a troca de sala para a HUD e o clique-base.</summary>
@@ -887,9 +867,8 @@ public class HorizontalNavegationController : MonoBehaviour,
     }
 
     /// <summary>
-    /// LeftArrowBtt/RightArrowBtt so aparecem quando ha uma sala alem do
-    /// Quarto para trocar (Cozinha/Banheiro destrancados). Com apenas o
-    /// Quarto nao ha para onde navegar e os dois botoes somem.
+    /// LeftArrowBtt/RightArrowBtt ficam visiveis desde o inicio sempre que
+    /// houver mais de uma sala configurada, permitindo visitar salas bloqueadas.
     /// </summary>
     private void RefreshArrowVisibility()
     {
@@ -904,15 +883,26 @@ public class HorizontalNavegationController : MonoBehaviour,
             rightArrow = navigationArrows.Find("RightArrowBtt");
         }
 
-        FurnitureManager furniture = FurnitureManager.Instance;
-        bool anyRoomBeyondQuarto = furniture != null &&
-            (furniture.IsRoomUnlocked(RoomKind.Cozinha) ||
-             furniture.IsRoomUnlocked(RoomKind.Banheiro));
+        bool hasMultipleRooms = CountValidPanels() > 1;
 
         if (leftArrow != null)
-            leftArrow.gameObject.SetActive(anyRoomBeyondQuarto);
+            leftArrow.gameObject.SetActive(hasMultipleRooms);
         if (rightArrow != null)
-            rightArrow.gameObject.SetActive(anyRoomBeyondQuarto);
+            rightArrow.gameObject.SetActive(hasMultipleRooms);
+    }
+
+    private int CountValidPanels()
+    {
+        if (navigationPanels == null)
+            return 0;
+
+        int count = 0;
+        for (int i = 0; i < navigationPanels.Length; i++)
+        {
+            if (navigationPanels[i] != null)
+                count++;
+        }
+        return count;
     }
 
     /// <summary>Devolve tudo ao lugar quando a sala da direcao esta trancada.</summary>

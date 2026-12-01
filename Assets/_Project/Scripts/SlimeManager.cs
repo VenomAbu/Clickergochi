@@ -372,6 +372,9 @@ public class SlimeManager : MonoBehaviour
     /// do Guarda-roupas). Multiplicadores globais (euforia, diversao) valem
     /// nos dois casos.
     /// </summary>
+    /// <summary>Indica se o ultimo clique registrado em RegisterClick() foi critico.</summary>
+    public bool LastClickWasCritical { get; private set; }
+
     public float RegisterClick()
     {
         ApplyPendingCareDecay();
@@ -384,7 +387,7 @@ public class SlimeManager : MonoBehaviour
         FurnitureManager furniture = FurnitureManager.Instance;
         if (furniture != null)
         {
-            roomLevel = furniture.RoomLevel(HorizontalNavegationController.CurrentRoom);
+            roomLevel = EffectiveClickRoomLevel(furniture);
             wardrobeBonus = furniture.WardrobeBonusFraction;
             critChance = furniture.DresserCritChance;
             critMultiplier = furniture.CritMultiplier;
@@ -403,9 +406,10 @@ public class SlimeManager : MonoBehaviour
         float cliqueBase = baseGooPerClick * roomLevel
             * (1f + StickerManager.ClickBaseBonusFraction);
         bool critical = critChance > 0f && UnityEngine.Random.value < critChance;
-        float gain = critical
-            ? cliqueBase * critMultiplier
-            : cliqueBase * (1f + wardrobeBonus);
+        LastClickWasCritical = critical;
+        float gain = cliqueBase * (1f + wardrobeBonus);
+        if (critical)
+            gain *= critMultiplier;
         gain *= 1f + StickerManager.ClickGooBonusFraction;
         gain *= CurrentMultiplier();
 
@@ -451,13 +455,25 @@ public class SlimeManager : MonoBehaviour
         FurnitureManager furniture = FurnitureManager.Instance;
         if (furniture != null)
         {
-            roomLevel = furniture.RoomLevel(HorizontalNavegationController.CurrentRoom);
+            roomLevel = EffectiveClickRoomLevel(furniture);
             wardrobeBonus = furniture.WardrobeBonusFraction;
         }
         return baseGooPerClick * roomLevel
             * (1f + StickerManager.ClickBaseBonusFraction)
             * (1f + wardrobeBonus)
             * (1f + StickerManager.ClickGooBonusFraction);
+    }
+
+    /// <summary>
+    /// Nivel do comodo usado no clique-base. Se o jogador estiver visualizando
+    /// um comodo ainda bloqueado, mantem o nivel do Quarto para nao penalizar o clique.
+    /// </summary>
+    private static float EffectiveClickRoomLevel(FurnitureManager furniture)
+    {
+        RoomKind room = HorizontalNavegationController.CurrentRoom;
+        if (!furniture.IsRoomUnlocked(room))
+            room = RoomKind.Quarto;
+        return furniture.RoomLevel(room);
     }
 
     /// <summary>

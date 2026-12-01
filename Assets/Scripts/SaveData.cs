@@ -95,7 +95,12 @@ public class SaveData
     // tier (Comum -> Epico -> Lendario); Lendario repetido vira gosma.
     public List<StickerRaritySave> stickerRarities;
 
-    // Recompensas por anuncio no dia local do jogador:
+    // Ciclo diario (vira as 07:00 local) em que os stickers foram resetados
+    // pela ultima vez. Quando o relogio passa das 07:00 de um novo dia, todos
+    // os stickers conquistados sao limpos automaticamente.
+    public string stickerResetDay;
+
+    // Recompensas por anuncio no ciclo diario (vira as 07:00 local):
     // 1º Euforia em dobro, 2º Golden Pack, 3º/4º Pacote Comum e,
     // a partir do 5º, gosma equivalente a 300 cliques.
     public string adRewardDay;
@@ -142,6 +147,7 @@ public class SaveData
         ownedStickers = new List<string>();
         seenStickers = new List<string>();
         stickerRarities = new List<StickerRaritySave>();
+        stickerResetDay = "";
         adRewardDay = "";
         adRewardWatchedCount = 0;
         adEuphoriaBoostActive = false;
@@ -251,6 +257,8 @@ public class SaveData
                 entry.rarity = Math.Max(0, Math.Min(2, entry.rarity));
             }
         }
+        if (stickerResetDay == null)
+            stickerResetDay = "";
         if (adRewardDay == null)
             adRewardDay = "";
         adRewardWatchedCount = Math.Max(0, adRewardWatchedCount);
