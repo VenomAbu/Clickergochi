@@ -59,12 +59,15 @@ public class SaveData
 
     // Descontos de comida (Sanduiche/Milk-shake): apenas UM vale por
     // aprimoramento — mantem o maior desconto comprado e e consumido na
-    // compra bem-sucedida.
+    // compra bem-sucedida. *Tier guarda o indice da raridade ativa (-1 = nenhum).
     public float nextFurnitureDiscount;
     public float nextComodoDiscount;
+    public int furnitureDiscountTier;
+    public int comodoDiscountTier;
 
     // Panquecas: +stickers no proximo pacote de stickers.
     public int pendingStickerPackBonus;
+    public int stickerPackBonusTier;
 
     // Skin equipada em cada movel (index na lista de skins do
     // FurnitureData; 0 = padrao). Saves antigos nao tem o campo e abrem
@@ -139,7 +142,10 @@ public class SaveData
         foodBuffs = new List<ActiveFoodBuff>();
         nextFurnitureDiscount = 0f;
         nextComodoDiscount = 0f;
+        furnitureDiscountTier = -1;
+        comodoDiscountTier = -1;
         pendingStickerPackBonus = 0;
+        stickerPackBonusTier = -1;
         furnitureSkinIndex = Array.Empty<int>();
         ownedSkins = new List<string>();
         ownedSlimeSkins = new List<string>();
@@ -186,7 +192,13 @@ public class SaveData
             foodBuffs = new List<ActiveFoodBuff>();
         nextFurnitureDiscount = Math.Min(1f, Math.Max(0f, nextFurnitureDiscount));
         nextComodoDiscount = Math.Min(1f, Math.Max(0f, nextComodoDiscount));
+        if (nextFurnitureDiscount <= 0f)
+            furnitureDiscountTier = -1;
+        if (nextComodoDiscount <= 0f)
+            comodoDiscountTier = -1;
         pendingStickerPackBonus = Math.Max(0, pendingStickerPackBonus);
+        if (pendingStickerPackBonus <= 0)
+            stickerPackBonusTier = -1;
         if (furnitureSkinIndex == null)
             furnitureSkinIndex = Array.Empty<int>();
         else
@@ -280,4 +292,5 @@ public class ActiveFoodBuff
     public int kind;
     public float amount;
     public string endUtc;
+    public int tierIndex;
 }

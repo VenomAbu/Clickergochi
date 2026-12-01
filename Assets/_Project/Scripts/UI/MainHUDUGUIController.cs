@@ -70,6 +70,13 @@ public class MainHUDUGUIController : MonoBehaviour
     private bool _multiplierTextVisible;
     private float _euphoriaCheckTimer;
     private SlimeClickFeedbackFX _slimeClickFX;
+    private FoodBonusManager _foodBonus;
+    private Image _hungerPurpleOutline;
+    private Image _hungerOverfillPizza;
+    private Image _hungerOverfillGlow;
+    private bool _hungerVisualsBuilt;
+    private float _hungerGlowPhase;
+    private static Sprite _proceduralRingSprite;
 
     private RoomController[] _roomControllers = new RoomController[0];
     private FurnitureManager _furniture;
@@ -105,6 +112,10 @@ public class MainHUDUGUIController : MonoBehaviour
         if (_furniture != null)
             _furniture.StateChanged += HandleStateChanged;
 
+        _foodBonus = FoodBonusManager.Instance;
+        if (_foodBonus != null)
+            _foodBonus.StateChanged += HandleStateChanged;
+
         // Troca de sala muda o nivel/custo mostrados no topo.
         HorizontalNavegationController.RoomChanged += HandleRoomChanged;
 
@@ -128,6 +139,8 @@ public class MainHUDUGUIController : MonoBehaviour
         _subscribedSaveManager = null;
         if (_furniture != null)
             _furniture.StateChanged -= HandleStateChanged;
+        if (_foodBonus != null)
+            _foodBonus.StateChanged -= HandleStateChanged;
         HorizontalNavegationController.RoomChanged -= HandleRoomChanged;
         if (GameAudioManager.Instance != null)
         {
@@ -144,12 +157,15 @@ public class MainHUDUGUIController : MonoBehaviour
 
     private void Update()
     {
+        AnimateHungerFruitVisuals();
+
         // Checagem periodica da euforia (borda acompanha o estado).
         _euphoriaCheckTimer += Time.unscaledDeltaTime;
         if (_euphoriaCheckTimer >= 0.5f)
         {
             _euphoriaCheckTimer = 0f;
             RefreshEuphoria();
+            RefreshHungerFruitVisuals();
         }
     }
 
@@ -596,6 +612,214 @@ public class MainHUDUGUIController : MonoBehaviour
         measureValues[1] = Mathf.Clamp01(hunger) * 100f;
         measureValues[2] = Mathf.Clamp01(hygiene) * 100f;
         UpdateAllMensure();
+        RefreshHungerFruitVisuals();
+    }
+
+    // =========================================
+    // FRUTA ESTRANHA: OUTLINE ROXA + PIZZA DOURADA (>100% FOME)
+    // =========================================
+
+    private void EnsureHungerFruitVisuals()
+    {
+        if (_hungerVisualsBuilt)
+            return;
+
+        if (measureImages == null || measureImages.Length < 2 || measureImages[1] == null)
+            return;
+
+        Image hungerFill = measureImages[1];
+        Transform hungerRoot = hungerFill.transform.parent;
+        if (hungerRoot == null)
+            return;
+
+        _hungerVisualsBuilt = true;
+        Sprite circleSprite = hungerFill.sprite;
+        int insertIndex = hungerFill.transform.GetSiblingIndex() + 1;
+
+        // 1. Brilho externo dourado em forma de pizza (atras do wedge principal).
+        _hungerOverfillGlow = CreateRadialOverlay(
+            hungerRoot,
+            "HungerOverfillGlow",
+            circleSprite,
+            new Vector2(142f, 142f),
+            insertIndex);
+        _hungerOverfillGlow.gameObject.SetActive(false);
+
+        // 2. Barrinha de saciedade em forma de pizza dourada (>100% ate 150%).
+        _hungerOverfillPizza = CreateRadialOverlay(
+            hungerRoot,
+            "HungerOverfillPizza",
+            circleSprite,
+            hungerFill.rectTransform.rect.size,
+            insertIndex + 1);
+        _hungerOverfillPizza.gameObject.SetActive(false);
+
+        // 3. Outline circular roxa em volta do HungerMeasurer durante a Fruta Estranha.
+        var outlineGo = new GameObject("HungerFruitPurpleOutline",
+            typeof(RectTransform), typeof(CanvasRenderer), typeof(Image));
+        outlineGo.transform.SetParent(hungerRoot, false);
+        outlineGo.transform.SetSiblingIndex(insertIndex + 2);
+
+        RectTransform ort = outlineGo.GetComponent<RectTransform>();
+        ort.anchorMin = new Vector2(0.5f, 0.5f);
+        ort.anchorMax = new Vector2(0.5f, 0.5f);
+        ort.pivot = new Vector2(0.5f, 0.5f);
+        ort.anchoredPosition = Vector2.zero;
+        ort.sizeDelta = hungerFill.rectTransform.rect.size + new Vector2(18f, 18f);
+
+        _hungerPurpleOutline = outlineGo.GetComponent<Image>();
+        _hungerPurpleOutline.sprite = GetOrCreateRingSprite();
+        _hungerPurpleOutline.color = new Color(0.68f, 0.18f, 1f, 0.95f);
+        _hungerPurpleOutline.preserveAspect = true;
+        _hungerPurpleOutline.raycastTarget = false;
+        outlineGo.SetActive(false);
+    }
+
+    private static Image CreateRadialOverlay(
+        Transform parent,
+        string name,
+        Sprite sprite,
+        Vector2 size,
+        int siblingIndex)
+    {
+        var go = new GameObject(name,
+            typeof(RectTransform), typeof(CanvasRenderer), typeof(Image));
+        go.transform.SetParent(parent, false);
+        go.transform.SetSiblingIndex(siblingIndex);
+
+        RectTransform rt = go.GetComponent<RectTransform>();
+        rt.anchorMin = new Vector2(0.5f, 0.5f);
+        rt.anchorMax = new Vector2(0.5f, 0.5f);
+        rt.pivot = new Vector2(0.5f, 0.5f);
+        rt.anchoredPosition = Vector2.zero;
+        rt.sizeDelta = size;
+
+        Image img = go.GetComponent<Image>();
+        img.sprite = sprite;
+        img.type = Image.Type.Filled;
+        img.fillMethod = Image.FillMethod.Radial360;
+        img.fillOrigin = (int)Image.Origin360.Top;
+        img.fillClockwise = true;
+        img.fillAmount = 0f;
+        img.raycastTarget = false;
+        return img;
+    }
+
+    private void RefreshHungerFruitVisuals()
+    {
+        EnsureHungerFruitVisuals();
+        if (!_hungerVisualsBuilt)
+            return;
+
+        FoodBonusManager bonus = _foodBonus != null ? _foodBonus : FoodBonusManager.Instance;
+        bool hasFruitBoost = bonus != null && bonus.HasHungerCapBoost;
+
+        if (_hungerPurpleOutline != null)
+            _hungerPurpleOutline.gameObject.SetActive(hasFruitBoost);
+
+        float hunger = slimeManager != null ? slimeManager.Hunger : 0f;
+        float extraCap = bonus != null ? bonus.HungerCapBonusFraction : 0f;
+        float overfill = extraCap > 0f
+            ? Mathf.Clamp01((hunger - 1f) / extraCap)
+            : 0f;
+        bool showPizza = overfill > 0.001f;
+
+        if (_hungerOverfillPizza != null)
+        {
+            _hungerOverfillPizza.gameObject.SetActive(showPizza);
+            if (showPizza)
+                _hungerOverfillPizza.fillAmount = overfill;
+        }
+
+        if (_hungerOverfillGlow != null)
+        {
+            _hungerOverfillGlow.gameObject.SetActive(showPizza);
+            if (showPizza)
+                _hungerOverfillGlow.fillAmount = overfill;
+        }
+    }
+
+    private void AnimateHungerFruitVisuals()
+    {
+        if (!_hungerVisualsBuilt)
+            return;
+
+        bool purpleActive = _hungerPurpleOutline != null && _hungerPurpleOutline.gameObject.activeSelf;
+        bool pizzaActive = _hungerOverfillPizza != null && _hungerOverfillPizza.gameObject.activeSelf;
+        if (!purpleActive && !pizzaActive)
+            return;
+
+        _hungerGlowPhase += Time.unscaledDeltaTime * 5f;
+        float pulse = 0.5f + 0.5f * Mathf.Sin(_hungerGlowPhase);
+
+        if (purpleActive)
+        {
+            _hungerPurpleOutline.color = Color.Lerp(
+                new Color(0.58f, 0.14f, 0.92f, 0.88f),
+                new Color(0.84f, 0.42f, 1f, 1f),
+                pulse);
+        }
+
+        if (pizzaActive)
+        {
+            _hungerOverfillPizza.color = Color.Lerp(
+                new Color(1f, 0.78f, 0.10f, 0.80f),
+                new Color(1f, 0.97f, 0.58f, 0.98f),
+                pulse);
+            float scale = Mathf.Lerp(1f, 1.045f, pulse);
+            _hungerOverfillPizza.rectTransform.localScale = Vector3.one * scale;
+
+            if (_hungerOverfillGlow != null)
+            {
+                _hungerOverfillGlow.color = Color.Lerp(
+                    new Color(1f, 0.86f, 0.20f, 0.22f),
+                    new Color(1f, 0.98f, 0.65f, 0.55f),
+                    pulse);
+                _hungerOverfillGlow.rectTransform.localScale = Vector3.one * Mathf.Lerp(1.02f, 1.09f, pulse);
+            }
+        }
+    }
+
+    private static Sprite GetOrCreateRingSprite()
+    {
+        if (_proceduralRingSprite != null)
+            return _proceduralRingSprite;
+
+        const int size = 128;
+        var tex = new Texture2D(size, size, TextureFormat.RGBA32, false)
+        {
+            wrapMode = TextureWrapMode.Clamp,
+            filterMode = FilterMode.Bilinear
+        };
+
+        float half = (size - 1) * 0.5f;
+        const float innerR = 0.84f;
+        const float outerR = 0.98f;
+        const float feather = 0.03f;
+
+        Color32[] pixels = new Color32[size * size];
+        for (int y = 0; y < size; y++)
+        {
+            float dy = (y - half) / half;
+            for (int x = 0; x < size; x++)
+            {
+                float dx = (x - half) / half;
+                float r = Mathf.Sqrt(dx * dx + dy * dy);
+                float aIn = Mathf.Clamp01((r - (innerR - feather)) / feather);
+                float aOut = Mathf.Clamp01(((outerR + feather) - r) / feather);
+                byte alpha = (byte)Mathf.RoundToInt(aIn * aOut * 255f);
+                pixels[y * size + x] = new Color32(255, 255, 255, alpha);
+            }
+        }
+
+        tex.SetPixels32(pixels);
+        tex.Apply();
+        _proceduralRingSprite = Sprite.Create(
+            tex,
+            new Rect(0f, 0f, size, size),
+            new Vector2(0.5f, 0.5f),
+            100f);
+        return _proceduralRingSprite;
     }
 
     public void UpdateAllMensure()

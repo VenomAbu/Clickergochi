@@ -36,13 +36,13 @@ namespace Clickergochi.Ads
         {
             Cleanup();
 
-#if UNITY_EDITOR
-            // O LevelPlay nao exibe anuncio no Editor e nao dispara close.
-            // Mostra uma propaganda de teste que so recompensa ao fim do tempo;
-            // em build (Android/iOS) segue o caminho real do AdsManager abaixo.
-            if (Application.isEditor)
+#if UNITY_EDITOR || UNITY_WEBGL
+            // O LevelPlay nao exibe anuncio no Editor nem em WebGL.
+            // Mostra o simulador de propaganda de teste que so recompensa ao
+            // fim do tempo; em build Android/iOS segue o AdsManager real abaixo.
+            if (Application.isEditor || Application.platform == RuntimePlatform.WebGLPlayer)
             {
-                Debug.Log("[Ads] Editor: propaganda de teste; " +
+                Debug.Log("[Ads] Simulador (Editor/WebGL): propaganda de teste; " +
                           "recompensa somente quando assistida ate o fim.");
                 EditorRewardedAdOverlay.Show(placementId, onComplete);
                 return;

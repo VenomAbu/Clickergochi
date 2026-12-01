@@ -3,13 +3,17 @@ using System.Collections.Generic;
 using UnityEngine;
 
 /// <summary>
-/// Gerencia os efeitos dos alimentos conforme o TP3:
-/// - Comer exige Fome abaixo de 100% e custa gosma.
-/// - Efeitos temporarios (Pizza/Omelete/Macarrao) acumulam entre si e
-///   expiram pelo relogio de parede, valendo mesmo com o jogo fechado.
-/// - Efeitos instantaneos (Cookie/Pudim/Bolo/Fruta) creditam na hora.
-/// - Descontos (Sanduiche/Milk-shake) NAO acumulam: fica o maior e e
-///   consumido no proximo aprimoramento bem-sucedido.
+/// Gerencia os efeitos dos alimentos:
+/// - Comer exige Fome abaixo do limite atual (&lt; 96% normal, ou &lt; 146% durante
+///   o efeito da Fruta Estranha de 4 horas).
+/// - Progressao de raridade ao repetir a mesma comida enquanto o efeito ainda
+///   esta ativo: Caseira -&gt; Artesanal -&gt; Gourmet. Se ja estiver em Gourmet,
+///   comer de novo apenas preenche a fome sem reaplicar o efeito.
+/// - Fruta Estranha nao preenche fome: aumenta a fome maxima para 150% por 4h
+///   (e pode ser comprada mesmo com a fome cheia enquanto nao estiver ativa).
+/// - Efeitos temporarios expiram pelo relogio de parede (UTC).
+/// - Descontos (Sanduiche/Milk-shake) ficam no maior tier atingido e sao
+///   consumidos no proximo aprimoramento bem-sucedido.
 /// </summary>
 public class FoodBonusManager : MonoBehaviour
 {
@@ -37,15 +41,39 @@ public class FoodBonusManager : MonoBehaviour
     [Tooltip("Intervalo de limpeza dos buffs expirados.")]
     [SerializeField, Min(0.2f)] private float pruneIntervalSeconds = 1f;
 
+    /// <summary>Margem abaixo do teto de fome para liberar compra (4% -> 96% ou 146%).</summary>
+    public const float EatThresholdMargin = 0.04f;
+    /// <summary>Duracao padrao da Fruta Estranha (4 horas = 240 minutos).</summary>
+    public const float DefaultFruitDurationMinutes = 240f;
+    /// <summary>Janela de repeticao para comidas instantaneas (Cookie/Pudim/Bolo).</summary>
+    public const float DefaultInstantRepeatWindowMinutes = 15f;
+
     private float pruneTimer;
 
     /// <summary>Disparado quando buffs expiram ou um alimento e consumido.</summary>
     public event Action StateChanged;
 
-    /// <summary>Limite maximo de fome (96%) para liberar a compra de comida.</summary>
-    public const float MaxHungerToEat = 0.96f;
+    /// <summary>Bonus de teto de fome ativo da Fruta Estranha (0.50 = +50% -> 150%).</summary>
+    public float HungerCapBonusFraction => SumActive(FoodEffectKind.HungerFill);
 
-    /// <summary>Pode comer? Apenas quando a Fome esta abaixo de 96%.</summary>
+    /// <summary>O efeito da Fruta Estranha (fome ate 150%) esta ativo agora?</summary>
+    public bool HasHungerCapBoost => HungerCapBonusFraction > 0f;
+
+    /// <summary>
+    /// Limite maximo de fome para comprar comida comum: 96% normalmente,
+    /// subindo para 146% enquanto a Fruta Estranha estiver ativa.
+    /// </summary>
+    public float MaxHungerToEat
+    {
+        get
+        {
+            SlimeManager slime = SlimeManager.Instance;
+            float max = slime != null ? slime.MaxHunger : 1f;
+            return Mathf.Max(0f, max - EatThresholdMargin);
+        }
+    }
+
+    /// <summary>Pode comer comidas normais? Apenas com Fome abaixo de 96% (ou 146% com Fruta).</summary>
     public bool CanEat
     {
         get
@@ -111,34 +139,142 @@ public class FoodBonusManager : MonoBehaviour
         }
     }
 
+    // ---- Progressao de raridade e elegibilidade ----
+
+    /// <summary>
+    /// Indica qual variante (Caseira / Artesanal / Gourmet) sera aplicada na
+    /// proxima compra desta comida. Quando alreadyAtMaxEffect = true, a comida
+    /// ja esta no nivel Gourmet ativo e a proxima compra apenas preenche fome.
+    /// </summary>
+    public FoodTier PeekNextTier(FoodItemData food, out bool alreadyAtMaxEffect)
+    {
+        alreadyAtMaxEffect = false;
+        if (food == null || food.tiers == null || food.tiers.Length == 0)
+            return null;
+
+        int activeIdx = FindActiveTierIndex(food);
+        if (activeIdx < 0)
+            return food.tiers[0];
+
+        int lastIdx = food.tiers.Length - 1;
+        if (activeIdx >= lastIdx)
+        {
+            alreadyAtMaxEffect = true;
+            return food.tiers[lastIdx];
+        }
+
+        return food.tiers[activeIdx + 1];
+    }
+
+    /// <summary>
+    /// Verifica se esta comida especifica pode ser comprada agora (considerando
+    /// limite de fome de 96%/146% e a regra especial da Fruta Estranha).
+    /// </summary>
+    public bool CanBuyFood(FoodItemData food)
+    {
+        FoodTier next = PeekNextTier(food, out bool alreadyAtMax);
+        if (next == null)
+            return false;
+
+        // Fruta Estranha aumenta a barra para 150% sem preencher fome:
+        // pode ser comprada mesmo com a fome cheia, mas nao enquanto ja ativa.
+        if (next.effect == FoodEffectKind.HungerFill)
+            return !alreadyAtMax && !HasHungerCapBoost;
+
+        return CanEat;
+    }
+
+    private int FindActiveTierIndex(FoodItemData food)
+    {
+        if (food == null || food.tiers == null || food.tiers.Length == 0)
+            return -1;
+
+        SaveData data = Save();
+        if (data == null)
+            return -1;
+
+        FoodEffectKind effect = food.tiers[0].effect;
+        switch (effect)
+        {
+            case FoodEffectKind.FurnitureDiscount:
+                return data.nextFurnitureDiscount > 0f
+                    ? Mathf.Clamp(data.furnitureDiscountTier, 0, food.tiers.Length - 1)
+                    : -1;
+
+            case FoodEffectKind.ComodoDiscount:
+                return data.nextComodoDiscount > 0f
+                    ? Mathf.Clamp(data.comodoDiscountTier, 0, food.tiers.Length - 1)
+                    : -1;
+
+            case FoodEffectKind.StickerPackBonus:
+                return data.pendingStickerPackBonus > 0
+                    ? Mathf.Clamp(data.stickerPackBonusTier, 0, food.tiers.Length - 1)
+                    : -1;
+
+            default:
+                ActiveFoodBuff active = FindActiveBuff(data, effect);
+                return active != null
+                    ? Mathf.Clamp(active.tierIndex, 0, food.tiers.Length - 1)
+                    : -1;
+        }
+    }
+
     // ---- Consumo ----
 
     /// <summary>
-    /// Come uma variante de alimento: paga o preco, recupera a Fome e
-    /// aplica o efeito. Retorna false se nao houver saldo ou Fome cheia.
+    /// Come a comida na proxima raridade disponivel (Caseira -> Artesanal -> Gourmet).
+    /// Se ja estiver em Gourmet ativo, preenche apenas a fome sem repetir o efeito.
     /// </summary>
-    public bool TryEat(FoodItemData food, FoodTier tier)
+    public bool TryEat(FoodItemData food)
     {
-        if (food == null || tier == null)
+        FoodTier next = PeekNextTier(food, out _);
+        return TryEat(food, next);
+    }
+
+    /// <summary>
+    /// Compatibilidade com chamadores antigos: resolve sempre o tier real pela
+    /// progressao de repeticao da comida.
+    /// </summary>
+    public bool TryEat(FoodItemData food, FoodTier requestedTier)
+    {
+        if (food == null || food.tiers == null || food.tiers.Length == 0)
             return false;
 
+        PruneExpired();
+
         SlimeManager slime = SlimeManager.Instance;
-        if (slime == null || slime.Hunger >= MaxHungerToEat)
+        if (slime == null || !CanBuyFood(food))
             return false;
+
+        int activeIdx = FindActiveTierIndex(food);
+        int lastIdx = food.tiers.Length - 1;
+        bool alreadyAtMax = activeIdx >= lastIdx;
+        int nextIdx = alreadyAtMax ? lastIdx : activeIdx + 1;
+        FoodTier tier = food.tiers[nextIdx];
 
         if (!slime.SpendGoo(tier.price))
             return false;
 
-        slime.AddHunger(tier.hungerRestore);
-        ApplyEffect(tier);
+        // Fruta Estranha tem hungerRestore = 0 (nao preenche nada de fome).
+        if (tier.hungerRestore > 0f)
+            slime.AddHunger(tier.hungerRestore);
+
+        if (!alreadyAtMax)
+        {
+            ApplyEffect(tier, nextIdx);
+            Debug.Log($"[Food] {food.foodName} ({tier.rarity}): {tier.Describe()}");
+        }
+        else
+        {
+            Debug.Log($"[Food] {food.foodName} (ja Gourmet): apenas preencheu fome (+{tier.hungerRestore * 100f:0}%).");
+        }
 
         SaveManager.Instance?.RequestSave();
         StateChanged?.Invoke();
-        Debug.Log($"[Food] {food.foodName} ({tier.rarity}): {tier.Describe()}");
         return true;
     }
 
-    private void ApplyEffect(FoodTier tier)
+    private void ApplyEffect(FoodTier tier, int tierIndex)
     {
         SaveData data = Save();
         SlimeManager slime = SlimeManager.Instance;
@@ -150,30 +286,27 @@ public class FoodBonusManager : MonoBehaviour
             case FoodEffectKind.AfkGooBonus:
             case FoodEffectKind.CritChanceBonus:
             case FoodEffectKind.EventChanceBonus:
-                AddTimedBuff(data, tier);
+                UpsertTimedBuff(data, tier.effect, tier.effectValue, tier.effectDurationMinutes, tierIndex);
+                break;
+
+            case FoodEffectKind.HungerFill:
+                // Fruta Estranha: aumenta o teto de fome para 150% (+0.50) por 4 horas.
+                float fruitMinutes = tier.effectDurationMinutes > 0f
+                    ? tier.effectDurationMinutes
+                    : DefaultFruitDurationMinutes;
+                UpsertTimedBuff(data, FoodEffectKind.HungerFill, tier.effectValue, fruitMinutes, tierIndex);
                 break;
 
             case FoodEffectKind.InstantClickGoo:
                 slime.AddGooPassive(slime.StandardClickGoo() * tier.effectValue);
+                UpsertTimedBuff(data, tier.effect, 0f, DefaultInstantRepeatWindowMinutes, tierIndex);
                 break;
 
             case FoodEffectKind.InstantAfkMinutes:
                 slime.AddGooPassive(
                     FurnitureManager.Instance.BaseAfkGooPerSecond
                     * tier.effectValue * 60f);
-                break;
-
-            case FoodEffectKind.FurnitureDiscount:
-                // Descontos nao acumulam: fica o maior.
-                data.nextFurnitureDiscount = Mathf.Max(data.nextFurnitureDiscount, tier.effectValue);
-                break;
-
-            case FoodEffectKind.ComodoDiscount:
-                data.nextComodoDiscount = Mathf.Max(data.nextComodoDiscount, tier.effectValue);
-                break;
-
-            case FoodEffectKind.StickerPackBonus:
-                data.pendingStickerPackBonus += Mathf.RoundToInt(tier.effectValue);
+                UpsertTimedBuff(data, tier.effect, 0f, DefaultInstantRepeatWindowMinutes, tierIndex);
                 break;
 
             case FoodEffectKind.ComodoCostGoo:
@@ -181,28 +314,58 @@ public class FoodBonusManager : MonoBehaviour
                     FurnitureManager.Instance.ComodoUpgradeCostBase(
                         HorizontalNavegationController.CurrentRoom)
                     * tier.effectValue);
+                UpsertTimedBuff(data, tier.effect, 0f, DefaultInstantRepeatWindowMinutes, tierIndex);
                 break;
 
-            case FoodEffectKind.HungerFill:
-                slime.AddHunger(tier.effectValue);
+            case FoodEffectKind.FurnitureDiscount:
+                // Sobe o desconto conforme a raridade (Caseira -> Artesanal -> Gourmet).
+                data.nextFurnitureDiscount = Mathf.Max(data.nextFurnitureDiscount, tier.effectValue);
+                data.furnitureDiscountTier = tierIndex;
+                break;
+
+            case FoodEffectKind.ComodoDiscount:
+                data.nextComodoDiscount = Mathf.Max(data.nextComodoDiscount, tier.effectValue);
+                data.comodoDiscountTier = tierIndex;
+                break;
+
+            case FoodEffectKind.StickerPackBonus:
+                data.pendingStickerPackBonus = Mathf.Max(data.pendingStickerPackBonus, Mathf.RoundToInt(tier.effectValue));
+                data.stickerPackBonusTier = tierIndex;
                 break;
         }
     }
 
-    private static void AddTimedBuff(SaveData data, FoodTier tier)
+    private static void UpsertTimedBuff(
+        SaveData data,
+        FoodEffectKind kind,
+        float amount,
+        float durationMinutes,
+        int tierIndex)
     {
-        // Rato Chef (sticker): estende o tempo de todos os efeitos de
-        // comida como fator multiplicativo por cima.
-        float seconds = Mathf.Max(0f, tier.effectDurationMinutes) * 60f
+        // Rato Chef (sticker): estende o tempo de todos os efeitos de comida.
+        float seconds = Mathf.Max(0f, durationMinutes) * 60f
             * (1f + StickerManager.FoodDurationFraction);
         string endUtc = DateTime.UtcNow
             .AddSeconds(seconds)
             .ToString("O");
+
+        if (data.foodBuffs == null)
+            data.foodBuffs = new List<ActiveFoodBuff>();
+
+        int target = (int)kind;
+        // Substitui o buff anterior do mesmo alimento (upgrade de raridade sem empilhar).
+        for (int i = data.foodBuffs.Count - 1; i >= 0; i--)
+        {
+            if (data.foodBuffs[i] != null && data.foodBuffs[i].kind == target)
+                data.foodBuffs.RemoveAt(i);
+        }
+
         data.foodBuffs.Add(new ActiveFoodBuff
         {
-            kind = (int)tier.effect,
-            amount = tier.effectValue,
-            endUtc = endUtc
+            kind = target,
+            amount = amount,
+            endUtc = endUtc,
+            tierIndex = tierIndex
         });
     }
 
@@ -223,7 +386,10 @@ public class FoodBonusManager : MonoBehaviour
     {
         SaveData data = Save();
         if (data != null)
+        {
             data.nextFurnitureDiscount = 0f;
+            data.furnitureDiscountTier = -1;
+        }
     }
 
     /// <summary>Desconto pendente do proximo nivel do cômodo (0 = nenhum).</summary>
@@ -241,10 +407,32 @@ public class FoodBonusManager : MonoBehaviour
     {
         SaveData data = Save();
         if (data != null)
+        {
             data.nextComodoDiscount = 0f;
+            data.comodoDiscountTier = -1;
+        }
     }
 
     // ---- Internos ----
+
+    private static ActiveFoodBuff FindActiveBuff(SaveData data, FoodEffectKind kind)
+    {
+        if (data == null || data.foodBuffs == null)
+            return null;
+
+        DateTime nowUtc = DateTime.UtcNow;
+        int target = (int)kind;
+        for (int i = 0; i < data.foodBuffs.Count; i++)
+        {
+            ActiveFoodBuff buff = data.foodBuffs[i];
+            if (buff == null || buff.kind != target)
+                continue;
+            if (IsExpired(buff, nowUtc))
+                continue;
+            return buff;
+        }
+        return null;
+    }
 
     private float SumActive(FoodEffectKind kind)
     {
@@ -252,12 +440,13 @@ public class FoodBonusManager : MonoBehaviour
         if (data == null || data.foodBuffs == null)
             return 0f;
 
+        DateTime nowUtc = DateTime.UtcNow;
         float total = 0f;
         int target = (int)kind;
         for (int i = 0; i < data.foodBuffs.Count; i++)
         {
             ActiveFoodBuff buff = data.foodBuffs[i];
-            if (buff != null && buff.kind == target)
+            if (buff != null && buff.kind == target && !IsExpired(buff, nowUtc))
                 total += buff.amount;
         }
         return total;
@@ -271,20 +460,32 @@ public class FoodBonusManager : MonoBehaviour
 
         DateTime nowUtc = DateTime.UtcNow;
         bool removedAny = false;
+        bool removedHungerBoost = false;
         for (int i = data.foodBuffs.Count - 1; i >= 0; i--)
         {
             ActiveFoodBuff buff = data.foodBuffs[i];
-            if (buff == null
-                || string.IsNullOrEmpty(buff.endUtc)
-                || !DateTime.TryParse(buff.endUtc, null,
-                    System.Globalization.DateTimeStyles.RoundtripKind, out DateTime endUtc)
-                || nowUtc >= endUtc)
+            if (IsExpired(buff, nowUtc))
             {
+                if (buff != null && buff.kind == (int)FoodEffectKind.HungerFill)
+                    removedHungerBoost = true;
                 data.foodBuffs.RemoveAt(i);
                 removedAny = true;
             }
         }
+
+        if (removedHungerBoost)
+            SlimeManager.Instance?.ClampHungerToMax();
+
         return removedAny;
+    }
+
+    private static bool IsExpired(ActiveFoodBuff buff, DateTime nowUtc)
+    {
+        return buff == null
+            || string.IsNullOrEmpty(buff.endUtc)
+            || !DateTime.TryParse(buff.endUtc, null,
+                System.Globalization.DateTimeStyles.RoundtripKind, out DateTime endUtc)
+            || nowUtc >= endUtc;
     }
 
     private SaveData Save()

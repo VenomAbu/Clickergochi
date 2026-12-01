@@ -3637,6 +3637,8 @@ MonoBehaviour:
   rarityText: {fileID: 1327638376}
   comumPackName: Pacote Comum
   goldenPackName: Pacote Golden
+  comumPackCost: 2000
+  goldenPackCost: 10000
   comumPackPrice: 2.000
   goldenPackPrice: 10.000
   confirmMessageComum: Deseja abrir um Pacote Comum?
@@ -12789,7 +12791,7 @@ GameObject:
   m_Icon: {fileID: 0}
   m_NavMeshLayer: 0
   m_StaticEditorFlags: 0
-  m_IsActive: 1
+  m_IsActive: 0
 --- !u!224 &563134695
 RectTransform:
   m_ObjectHideFlags: 0
@@ -14441,7 +14443,7 @@ GameObject:
   m_Icon: {fileID: 0}
   m_NavMeshLayer: 0
   m_StaticEditorFlags: 0
-  m_IsActive: 1
+  m_IsActive: 0
 --- !u!224 &657892910
 RectTransform:
   m_ObjectHideFlags: 0
@@ -44594,8 +44596,8 @@ RectTransform:
   m_LocalEulerAnglesHint: {x: 0, y: 0, z: 0}
   m_AnchorMin: {x: 0.5, y: 0.5}
   m_AnchorMax: {x: 0.5, y: 0.5}
-  m_AnchoredPosition: {x: -38.3414, y: -28.2445}
-  m_SizeDelta: {x: 269.9272, y: 130.859}
+  m_AnchoredPosition: {x: -38.3414, y: -47.315277}
+  m_SizeDelta: {x: 269.9272, y: 169.0006}
   m_Pivot: {x: 0.5, y: 0.5}
 --- !u!224 &7294446570360972438
 RectTransform:
@@ -44613,8 +44615,8 @@ RectTransform:
   m_LocalEulerAnglesHint: {x: 0, y: 0, z: 0}
   m_AnchorMin: {x: 0.5, y: 0.5}
   m_AnchorMax: {x: 0.5, y: 0.5}
-  m_AnchoredPosition: {x: -31.804241, y: -17.462}
-  m_SizeDelta: {x: 272.4016, y: 134.84}
+  m_AnchoredPosition: {x: -31.804241, y: -34.1487}
+  m_SizeDelta: {x: 272.4016, y: 168.2135}
   m_Pivot: {x: 0.5, y: 0.5}
 --- !u!224 &7294446570888376894
 RectTransform:
@@ -44632,8 +44634,8 @@ RectTransform:
   m_LocalEulerAnglesHint: {x: 0, y: 0, z: 0}
   m_AnchorMin: {x: 0.5, y: 0.5}
   m_AnchorMax: {x: 0.5, y: 0.5}
-  m_AnchoredPosition: {x: -38.3414, y: -25.149}
-  m_SizeDelta: {x: 269.9272, y: 124.67}
+  m_AnchoredPosition: {x: -38.3414, y: -47.7953}
+  m_SizeDelta: {x: 269.9272, y: 169.9625}
   m_Pivot: {x: 0.5, y: 0.5}
 --- !u!1001 &7589537457827596130
 PrefabInstance:

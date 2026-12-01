@@ -32,11 +32,16 @@ public static class StickerManager
     /// <summary>Bonus de Gosma AFK da Cama (Capivara Tranquila).</summary>
     public static float AfkGooBonusFraction => Sum(StickerEffectKind.AfkGoo);
 
-    /// <summary>Bonus de Gosma por Clique (Controle Retro).</summary>
-    public static float ClickGooBonusFraction => Sum(StickerEffectKind.ClickGoo);
+    /// <summary>Bonus de Gosma por Clique (Controle Retro + 100% do Walkman).</summary>
+    public static float ClickGooBonusFraction =>
+        Sum(StickerEffectKind.ClickGoo) + Sum(StickerEffectKind.ClickBase);
 
-    /// <summary>Bonus no Clique-Base do Comodo (Walkman).</summary>
+    /// <summary>Bonus percentual do Walkman (+100% Gosma por Clique).</summary>
     public static float ClickBaseBonusFraction => Sum(StickerEffectKind.ClickBase);
+
+    /// <summary>Bonus fixo somado ao Clique-Base do Comodo (Walkman: +10).</summary>
+    public static float ClickBaseFlatBonus =>
+        Sum(StickerEffectKind.ClickBase) > 0f ? 10f : 0f;
 
     /// <summary>Desconto em upgrades de moveis (Martelo).</summary>
     public static float FurnitureDiscountFraction => Sum(StickerEffectKind.FurnitureDiscount);

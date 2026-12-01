@@ -29,12 +29,16 @@ public class FoodShopUGUIController : MonoBehaviour
     [SerializeField, Min(1f)] private float slimeParticleSpeed = 260f;
     [SerializeField, Min(0.1f)] private float slimeParticleLife = 0.55f;
 
-    /// <summary>Um card da loja: comida, variante vendida e botao.</summary>
+    /// <summary>Um card da loja: comida, variante atual exibida e botao.</summary>
     private sealed class FoodCard
     {
         public FoodItemData Food;
         public FoodTier Tier;
         public Transform Root;
+        public TMP_Text TitleText;
+        public TMP_Text HungerText;
+        public TMP_Text DescriptionText;
+        public TMP_Text PriceText;
         public Image CardImage;
         /// <summary>Cor do prefab, capturada antes de qualquer piscao verde.</summary>
         public Color DefaultColor;
@@ -45,6 +49,7 @@ public class FoodShopUGUIController : MonoBehaviour
 
     private readonly List<FoodCard> cards = new();
     private RectTransform particleLayer;
+    private FoodBonusManager subscribedBonus;
 
     /// <summary>
     /// Liga a loja de comida do scene em runtime. Idempotente: pode ser
@@ -79,16 +84,25 @@ public class FoodShopUGUIController : MonoBehaviour
         if (cards.Count == 0)
             Build();
 
+        subscribedBonus = FoodBonusManager.Instance;
+        if (subscribedBonus != null)
+            subscribedBonus.StateChanged += RefreshCardDisplays;
+
         // Uma compra interrompida (painel fechado no meio da animacao) pode
         // deixar o card verde. Ao abrir, todos voltam a cor do prefab.
         RestoreCardColors();
 
-        // Atualiza na hora em que o painel abre, antes do primeiro Update.
+        // Atualiza textos de raridade/preco e estado dos botoes ao abrir.
+        RefreshCardDisplays();
         RefreshButtons();
     }
 
     private void OnDisable()
     {
+        if (subscribedBonus != null)
+            subscribedBonus.StateChanged -= RefreshCardDisplays;
+        subscribedBonus = null;
+
         // Fechar no meio da pulsacao tambem nao pode deixar verde residual.
         RestoreCardColors();
     }
@@ -113,16 +127,19 @@ public class FoodShopUGUIController : MonoBehaviour
             return;
         }
 
-        // Uma entrada por comida (sem raridade): a variante do meio, ou a
-        // unica existente quando a comida so tem uma.
+        // Uma entrada por comida: o tier exibido comeca na raridade base e
+        // progride automaticamente (Caseira -> Artesanal -> Gourmet) ao repetir.
         var entries = new List<(FoodItemData food, FoodTier tier)>();
         FoodItemData[] all = Resources.LoadAll<FoodItemData>("Food");
         System.Array.Sort(all, (a, b) => a.order.CompareTo(b.order));
+        FoodBonusManager bonus = FoodBonusManager.Instance;
         foreach (FoodItemData food in all)
         {
             if (food.tiers == null || food.tiers.Length == 0)
                 continue;
-            FoodTier tier = food.tiers.Length > 1 ? food.tiers[1] : food.tiers[0];
+            FoodTier tier = bonus != null
+                ? bonus.PeekNextTier(food, out _)
+                : food.tiers[0];
             entries.Add((food, tier));
         }
 
@@ -200,12 +217,9 @@ public class FoodShopUGUIController : MonoBehaviour
 
     private void Bind(Transform card, FoodItemData food, FoodTier tier, int index)
     {
-        int hungerPercent = Mathf.RoundToInt(tier.hungerRestore * 100f);
-
-        // Campos do FoodCardPrefab atualizado pelo usuario.
-        SetDirectText(card, "CardTittle", food.foodName);
-        SetDirectText(card, "HungerRestoreText", $"{hungerPercent}%");
-        SetDirectText(card, "FoodDescriptionText", tier.Describe());
+        TMP_Text titleText = GetDirectComponent<TMP_Text>(card, "CardTittle");
+        TMP_Text hungerText = GetDirectComponent<TMP_Text>(card, "HungerRestoreText");
+        TMP_Text descText = GetDirectComponent<TMP_Text>(card, "FoodDescriptionText");
 
         Image foodIcon = GetDirectComponent<Image>(card, "FoodImg");
         if (foodIcon != null && food.icon != null)
@@ -215,27 +229,88 @@ public class FoodShopUGUIController : MonoBehaviour
         Button buy = buyTransform != null
             ? buyTransform.GetComponent<Button>()
             : null;
+        TMP_Text priceText = buyTransform != null
+            ? GetDirectComponent<TMP_Text>(buyTransform, "Text (TMP)")
+            : null;
         if (buy != null)
         {
-            // O custo e o TMP filho do botao de compra.
-            SetDirectText(buyTransform, "Text (TMP)", tier.price.ToString());
-
             // RemoveAllListeners mantem o Bind re-executavel sem duplicar.
             buy.onClick.RemoveAllListeners();
             buy.onClick.AddListener(() => OnBuy(index));
         }
 
         Image cardImage = card.GetComponent<Image>();
-        cards.Add(new FoodCard
+        var entry = new FoodCard
         {
             Food = food,
             Tier = tier,
             Root = card,
+            TitleText = titleText,
+            HungerText = hungerText,
+            DescriptionText = descText,
+            PriceText = priceText,
             CardImage = cardImage,
             DefaultColor = cardImage != null ? cardImage.color : Color.white,
             BuyTransform = buyTransform,
             Buy = buy
-        });
+        };
+        cards.Add(entry);
+        RefreshCardDisplay(entry);
+    }
+
+    private void RefreshCardDisplays()
+    {
+        for (int i = 0; i < cards.Count; i++)
+            RefreshCardDisplay(cards[i]);
+    }
+
+    private void RefreshCardDisplay(FoodCard card)
+    {
+        if (card == null || card.Food == null)
+            return;
+
+        FoodBonusManager bonus = FoodBonusManager.Instance;
+        bool alreadyMaxed = false;
+        FoodTier tier = bonus != null
+            ? bonus.PeekNextTier(card.Food, out alreadyMaxed)
+            : (card.Food.tiers != null && card.Food.tiers.Length > 0 ? card.Food.tiers[0] : null);
+
+        if (tier == null)
+            return;
+
+        card.Tier = tier;
+        int hungerPercent = Mathf.RoundToInt(tier.hungerRestore * 100f);
+
+        if (card.TitleText != null)
+        {
+            card.TitleText.text = card.Food.tiers.Length > 1
+                ? $"{card.Food.foodName} ({tier.rarity})"
+                : card.Food.foodName;
+        }
+
+        if (card.HungerText != null)
+            card.HungerText.text = $"{hungerPercent}%";
+
+        if (card.DescriptionText != null)
+        {
+            if (alreadyMaxed)
+            {
+                card.DescriptionText.text = tier.effect == FoodEffectKind.HungerFill
+                    ? "Ativo: fome máx. 150%"
+                    : "Efeito Gourmet já ativo (só preenche fome)";
+            }
+            else
+            {
+                card.DescriptionText.text = tier.Describe();
+            }
+        }
+
+        if (card.PriceText != null)
+        {
+            card.PriceText.text = alreadyMaxed && tier.effect == FoodEffectKind.HungerFill
+                ? "Ativo"
+                : tier.price.ToString();
+        }
     }
 
     // =========================================
@@ -250,12 +325,17 @@ public class FoodShopUGUIController : MonoBehaviour
         FoodCard card = cards[index];
 
         FoodBonusManager bonus = FoodBonusManager.Instance;
-        if (bonus == null || !bonus.CanEat)
+        if (bonus == null || !bonus.CanBuyFood(card.Food))
         {
-            // Fome cheia: o botao ja fica desativado, so retranca.
+            RefreshCardDisplays();
             RefreshButtons();
             return;
         }
+
+        FoodTier nextTier = bonus.PeekNextTier(card.Food, out _);
+        if (nextTier == null)
+            return;
+        card.Tier = nextTier;
 
         // Sem saldo o botao tambem ja fica desativado. A checagem aqui so
         // protege contra um clique vindo antes do RefreshButtons.
@@ -263,13 +343,13 @@ public class FoodShopUGUIController : MonoBehaviour
         float goo = save != null
             ? save.goo
             : SlimeManager.Instance != null ? SlimeManager.Instance.Goo : 0f;
-        if (goo < card.Tier.price)
+        if (goo < nextTier.price)
         {
             RefreshButtons();
             return;
         }
 
-        if (bonus.TryEat(card.Food, card.Tier))
+        if (bonus.TryEat(card.Food))
         {
             GameAudioManager.Instance?.PlayPurchase();
             PlayPurchaseFeedback(card);
@@ -279,17 +359,18 @@ public class FoodShopUGUIController : MonoBehaviour
             GameAudioManager.Instance?.PlayClose();
         }
 
+        RefreshCardDisplays();
         RefreshButtons();
     }
 
     /// <summary>
-    /// Habilita o comprar so quando da para comer (Fome abaixo de 96%)
+    /// Habilita o comprar so quando da para comer (Fome abaixo de 96%, ou 146%
+    /// com Fruta Estranha; Fruta Estranha liberada enquanto nao estiver ativa)
     /// e para pagar (GDD: so com gosma suficiente).
     /// </summary>
     private void RefreshButtons()
     {
         FoodBonusManager bonus = FoodBonusManager.Instance;
-        bool canEat = bonus != null && bonus.CanEat;
 
         SaveManager manager = SaveManager.Instance;
         SaveData save = manager != null ? manager.GetSaveData() : null;
@@ -299,8 +380,12 @@ public class FoodShopUGUIController : MonoBehaviour
 
         foreach (FoodCard card in cards)
         {
-            if (card.Buy != null)
-                card.Buy.interactable = canEat && goo >= card.Tier.price;
+            if (card.Buy == null)
+                continue;
+
+            bool canBuy = bonus != null && bonus.CanBuyFood(card.Food);
+            int price = card.Tier != null ? card.Tier.price : int.MaxValue;
+            card.Buy.interactable = canBuy && goo >= price;
         }
     }
 

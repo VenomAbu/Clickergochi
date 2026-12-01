@@ -74,7 +74,8 @@ public class FoodTier
             case FoodEffectKind.ComodoCostGoo:
                 return $"Gosma igual a {v * 100f:0.#}% do custo do cômodo";
             case FoodEffectKind.HungerFill:
-                return $"+{v * 100f:0.#}% de Fome";
+                float hours = (effectDurationMinutes > 0f ? effectDurationMinutes : 240f) / 60f;
+                return $"Fome máx. {100f + v * 100f:0}% por {hours:0.#}h";
             default:
                 return "Sem efeito";
         }

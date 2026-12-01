@@ -108,6 +108,9 @@ public class SlimeManager : MonoBehaviour
 
     public float Goo => Save().goo;
     public float Hunger => Save().hunger;
+    public float MaxHunger => 1f + (FoodBonusManager.Instance != null
+        ? FoodBonusManager.Instance.HungerCapBonusFraction
+        : 0f);
     public float Fun => Save().fun;
     public float Hygiene => Save().hygiene;
     /// <summary>Gosma base por clique do Inspector (1 = cliques simples).</summary>
@@ -323,7 +326,7 @@ public class SlimeManager : MonoBehaviour
         float hygieneRate = Mathf.Max(0f, hygieneDecayPerHour);
 
         data.fun = Mathf.Clamp01(data.fun - (float)(elapsedHours * funRate));
-        data.hunger = Mathf.Clamp01(data.hunger - (float)(elapsedHours * hungerRate));
+        data.hunger = Mathf.Clamp(data.hunger - (float)(elapsedHours * hungerRate), 0f, MaxHunger);
         data.hygiene = Mathf.Clamp01(data.hygiene - (float)(elapsedHours * hygieneRate));
 
         return !Mathf.Approximately(oldFun, data.fun)
@@ -400,11 +403,9 @@ public class SlimeManager : MonoBehaviour
             critChance = Mathf.Clamp01(critChance + foodBonus.CritChanceBonus);
         critChance = Mathf.Clamp01(critChance + StickerManager.CritChanceBonusFraction);
 
-        // Walkman (sticker): +no clique-base do Comodo. Controle Retro
-        // (sticker): +gosma por clique — aplicados sobre os bonus de
-        // moveis/comodo, nao somados a eles.
-        float cliqueBase = baseGooPerClick * roomLevel
-            * (1f + StickerManager.ClickBaseBonusFraction);
+        // Walkman (sticker): adiciona +10 fixos ao clique-base do Comodo e
+        // +100% de gosma por clique (somado em ClickGooBonusFraction junto ao Controle Retro).
+        float cliqueBase = baseGooPerClick * roomLevel + StickerManager.ClickBaseFlatBonus;
         bool critical = critChance > 0f && UnityEngine.Random.value < critChance;
         LastClickWasCritical = critical;
         float gain = cliqueBase * (1f + wardrobeBonus);
@@ -438,9 +439,24 @@ public class SlimeManager : MonoBehaviour
     {
         ApplyPendingCareDecay();
         SaveData data = Save();
-        data.hunger = Mathf.Clamp01(data.hunger + amount);
+        data.hunger = Mathf.Clamp(data.hunger + amount, 0f, MaxHunger);
         CheckEuphoriaTrigger();
         Commit();
+    }
+
+    /// <summary>
+    /// Reduz a fome para o teto atual (100%) quando o efeito da Fruta Estranha
+    /// (150% por 4h) expira.
+    /// </summary>
+    public void ClampHungerToMax()
+    {
+        SaveData data = Save();
+        float max = MaxHunger;
+        if (data.hunger > max)
+        {
+            data.hunger = max;
+            Commit();
+        }
     }
 
     /// <summary>
@@ -458,8 +474,7 @@ public class SlimeManager : MonoBehaviour
             roomLevel = EffectiveClickRoomLevel(furniture);
             wardrobeBonus = furniture.WardrobeBonusFraction;
         }
-        return baseGooPerClick * roomLevel
-            * (1f + StickerManager.ClickBaseBonusFraction)
+        return (baseGooPerClick * roomLevel + StickerManager.ClickBaseFlatBonus)
             * (1f + wardrobeBonus)
             * (1f + StickerManager.ClickGooBonusFraction);
     }

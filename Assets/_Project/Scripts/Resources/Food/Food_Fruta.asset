@@ -21,4 +21,4 @@ MonoBehaviour:
     hungerRestore: 0
     effect: 10
     effectValue: 0.5
-    effectDurationMinutes: 0
+    effectDurationMinutes: 240

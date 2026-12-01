@@ -43,6 +43,8 @@ public class PackShopUGUIController : MonoBehaviour
     [Header("Popup de pacotes")]
     [SerializeField] private string comumPackName = "Pacote Comum";
     [SerializeField] private string goldenPackName = "Pacote Golden";
+    [SerializeField, Min(0f)] private float comumPackCost = 2000f;
+    [SerializeField, Min(0f)] private float goldenPackCost = 10000f;
     [SerializeField] private string comumPackPrice = "2.000";
     [SerializeField] private string goldenPackPrice = "10.000";
     [SerializeField] private string confirmMessageComum = "Deseja abrir um Pacote Comum?";
@@ -112,6 +114,11 @@ public class PackShopUGUIController : MonoBehaviour
     private RectTransform starContainer;
     private GameObject clickBlocker;
 
+    private Button comunBuyButton;
+    private Button goldenBuyButton;
+    private TMP_Text comunPriceLabel;
+    private TMP_Text goldenPriceLabel;
+
     private StickerData openedSticker;
 
     /// <summary>
@@ -176,6 +183,8 @@ public class PackShopUGUIController : MonoBehaviour
 
     private void Update()
     {
+        RefreshPackBuyButtons();
+
         // Durante a abertura quem controla transform é a OpenRoutine.
         if (openCoroutine != null)
             return;
@@ -202,14 +211,79 @@ public class PackShopUGUIController : MonoBehaviour
     // BOTOES DE COMPRA
     // =========================================
 
+    public float ComumPackCost
+    {
+        get => comumPackCost;
+        set
+        {
+            comumPackCost = Mathf.Max(0f, value);
+            comumPackPrice = FurnitureShopUI.FormatCompact(comumPackCost);
+            RefreshPackBuyButtons();
+        }
+    }
+
+    public float GoldenPackCost
+    {
+        get => goldenPackCost;
+        set
+        {
+            goldenPackCost = Mathf.Max(0f, value);
+            goldenPackPrice = FurnitureShopUI.FormatCompact(goldenPackCost);
+            RefreshPackBuyButtons();
+        }
+    }
+
+    private void ResolvePackBuyButtons()
+    {
+        if (comunBuyButton == null && cardCommun != null)
+        {
+            Transform buy = cardCommun.transform.Find("BuyBtt");
+            if (buy != null)
+            {
+                comunBuyButton = buy.GetComponent<Button>();
+                comunPriceLabel = buy.GetComponentInChildren<TMP_Text>(true);
+            }
+        }
+
+        if (goldenBuyButton == null && cardGolden != null)
+        {
+            Transform buy = cardGolden.transform.Find("BuyBtt");
+            if (buy != null)
+            {
+                goldenBuyButton = buy.GetComponent<Button>();
+                goldenPriceLabel = buy.GetComponentInChildren<TMP_Text>(true);
+            }
+        }
+    }
+
+    private void RefreshPackBuyButtons()
+    {
+        ResolvePackBuyButtons();
+
+        SlimeManager slime = SlimeManager.Instance;
+        float goo = slime != null ? slime.Goo : 0f;
+
+        if (comunPriceLabel != null)
+            comunPriceLabel.text = FurnitureShopUI.FormatCompact(comumPackCost);
+        if (goldenPriceLabel != null)
+            goldenPriceLabel.text = FurnitureShopUI.FormatCompact(goldenPackCost);
+
+        if (comunBuyButton != null)
+            comunBuyButton.interactable = slime == null || goo >= comumPackCost;
+        if (goldenBuyButton != null)
+            goldenBuyButton.interactable = slime == null || goo >= goldenPackCost;
+    }
+
     public void BuyCommun()
     {
-        AskConfirm(comunState, comumPackName, comumPackPrice, confirmMessageComum);
+        string priceText = FurnitureShopUI.FormatCompact(comumPackCost);
+        AskConfirm(comunState, comumPackName, comumPackCost, priceText, confirmMessageComum);
     }
 
     public void BuyGolden()
     {
-        AskConfirm(goldenState, goldenPackName, goldenPackPrice, confirmMessageGolden);
+        string priceText = FurnitureShopUI.FormatCompact(goldenPackCost);
+        AskConfirm(goldenState, goldenPackName, goldenPackCost, priceText, confirmMessageGolden);
     }
 
     /// <summary>
@@ -231,9 +305,32 @@ public class PackShopUGUIController : MonoBehaviour
         ShowPack(pack);
     }
 
-    private void AskConfirm(PackState pack, string packName, string price, string message)
+    private void AskConfirm(PackState pack, string packName, float cost, string priceLabel, string message)
     {
+        SlimeManager slime = SlimeManager.Instance;
+        if (slime != null && slime.Goo < cost)
+        {
+            GameAudioManager.Instance?.PlayClose();
+            RefreshPackBuyButtons();
+            return;
+        }
+
         Sprite icon = pack.Image != null ? pack.Image.sprite : null;
+
+        Action onConfirm = () =>
+        {
+            SlimeManager currentSlime = SlimeManager.Instance;
+            if (currentSlime != null && cost > 0f && !currentSlime.SpendGoo(cost))
+            {
+                GameAudioManager.Instance?.PlayClose();
+                RefreshPackBuyButtons();
+                return;
+            }
+
+            GameAudioManager.Instance?.PlayPurchase();
+            RefreshPackBuyButtons();
+            ShowPack(pack);
+        };
 
         PopUpConfirmPackController packPopup = PopUpConfirmPackController.Instance;
         if (packPopup == null)
@@ -241,7 +338,7 @@ public class PackShopUGUIController : MonoBehaviour
 
         if (packPopup != null)
         {
-            packPopup.Show(packName, message, price, () => { GameAudioManager.Instance?.PlayPurchase(); ShowPack(pack); }, icon);
+            packPopup.Show(packName, message, priceLabel, onConfirm, icon);
             return;
         }
 
@@ -252,11 +349,11 @@ public class PackShopUGUIController : MonoBehaviour
 
         if (popup != null)
         {
-            popup.Show(packName, message, price, () => { GameAudioManager.Instance?.PlayPurchase(); ShowPack(pack); }, icon);
+            popup.Show(packName, message, priceLabel, onConfirm, icon);
             return;
         }
 
-        ShowPack(pack);
+        onConfirm();
     }
 
     private void ShowPack(PackState pack)

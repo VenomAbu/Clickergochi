@@ -285,9 +285,9 @@ public class RoomLevelPanelController : MonoBehaviour
         float baseClick = SlimeManager.Instance != null
             ? SlimeManager.Instance.BaseGooPerClick
             : 1f;
-        float stickerBonus = 1f + StickerManager.ClickBaseBonusFraction;
-        double current = baseClick * level * stickerBonus;
-        double upgraded = baseClick * next * stickerBonus;
+        float walkmanFlat = StickerManager.ClickBaseFlatBonus;
+        double current = baseClick * level + walkmanFlat;
+        double upgraded = baseClick * next + walkmanFlat;
 
         sb.Append("Clique-base: ")
             .Append(FurnitureShopUI.FormatCompact(current))
@@ -321,8 +321,7 @@ public class RoomLevelPanelController : MonoBehaviour
         float baseClick = SlimeManager.Instance != null
             ? SlimeManager.Instance.BaseGooPerClick
             : 1f;
-        double current = baseClick * level
-            * (1f + StickerManager.ClickBaseBonusFraction);
+        double current = baseClick * level + StickerManager.ClickBaseFlatBonus;
 
         return $"Máximo (Nv {level})\n" +
                $"Clique-base: {FurnitureShopUI.FormatCompact(current)} gosma\n" +
