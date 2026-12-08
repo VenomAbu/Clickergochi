@@ -63,8 +63,9 @@ public static class StickerCollection
 
         string key = sticker.Key;
         if (string.IsNullOrEmpty(key))
-            return sticker.rarity;
+            return sticker.EffectiveBaseRarity;
 
+        int minTier = (int)sticker.EffectiveBaseRarity;
         List<StickerRaritySave> rarities = Data().stickerRarities ??=
             new List<StickerRaritySave>();
         for (int i = 0; i < rarities.Count; i++)
@@ -72,11 +73,10 @@ public static class StickerCollection
             StickerRaritySave entry = rarities[i];
             if (entry != null && string.Equals(entry.key, key, StringComparison.Ordinal))
             {
-                int minTier = (int)sticker.rarity;
                 return (StickerRarity)Mathf.Clamp(entry.rarity, minTier, 2);
             }
         }
-        return sticker.rarity;
+        return sticker.EffectiveBaseRarity;
     }
 
     private static void SaveRarity(string key, StickerRarity rarity)
@@ -112,7 +112,7 @@ public static class StickerCollection
         if (!owned.Contains(key))
         {
             owned.Add(key);
-            SaveRarity(key, sticker.rarity);
+            SaveRarity(key, sticker.EffectiveBaseRarity);
             Persist();
             Notify();
             return StickerDuplicateResult.NewSticker;

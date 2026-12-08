@@ -416,7 +416,8 @@ public class PopupMovelController : MonoBehaviour
 
     private void PlayDescriptionPunch()
     {
-        if (descriptionTMP == null)
+        // Se o popup ja fechou (OnDisable) nao ha corrotina possivel.
+        if (descriptionTMP == null || !isActiveAndEnabled)
             return;
 
         if (!descriptionScaleCached)

@@ -29,6 +29,13 @@ public class FoodShopUGUIController : MonoBehaviour
     [SerializeField, Min(1f)] private float slimeParticleSpeed = 260f;
     [SerializeField, Min(0.1f)] private float slimeParticleLife = 0.55f;
 
+    [Header("Visual de Raridade (RarityBG)")]
+    [SerializeField] private Color caseiraColor = new Color(0.55f, 0.33f, 0.16f, 1f);
+    [SerializeField] private Color artesanalColor = new Color(0.84f, 0.17f, 0.21f, 1f);
+    [SerializeField] private Color gourmetOverlayColor = new Color(1f, 0.88f, 0.15f, 0.5f);
+    [SerializeField, Min(1f)] private float gourmetFrameRate = 8f;
+    [SerializeField, Min(0.05f)] private float gourmetSparkleInterval = 0.22f;
+
     /// <summary>Um card da loja: comida, variante atual exibida e botao.</summary>
     private sealed class FoodCard
     {
@@ -39,6 +46,13 @@ public class FoodShopUGUIController : MonoBehaviour
         public TMP_Text HungerText;
         public TMP_Text DescriptionText;
         public TMP_Text PriceText;
+        public Image RarityBG;
+        public TMP_Text RarityText;
+        public Sprite DefaultRaritySprite;
+        public Image.Type DefaultRarityImageType;
+        public Image GourmetOverlay;
+        public RectTransform SparkleLayer;
+        public float SparkleTimer;
         public Image CardImage;
         /// <summary>Cor do prefab, capturada antes de qualquer piscao verde.</summary>
         public Color DefaultColor;
@@ -47,9 +61,24 @@ public class FoodShopUGUIController : MonoBehaviour
         public Coroutine FlashRoutine;
     }
 
+    private sealed class GourmetSparkle
+    {
+        public RectTransform Rect;
+        public Image Image;
+        public Vector2 Velocity;
+        public float Spin;
+        public float Life;
+        public float Age;
+        public float MaxScale;
+        public Color BaseColor;
+    }
+
     private readonly List<FoodCard> cards = new();
+    private readonly List<GourmetSparkle> gourmetSparkles = new();
     private RectTransform particleLayer;
     private FoodBonusManager subscribedBonus;
+    private FoodRarityVisualsAsset rarityVisuals;
+    private float gourmetAnimTime;
 
     /// <summary>
     /// Liga a loja de comida do scene em runtime. Idempotente: pode ser
@@ -103,6 +132,8 @@ public class FoodShopUGUIController : MonoBehaviour
             subscribedBonus.StateChanged -= RefreshCardDisplays;
         subscribedBonus = null;
 
+        ClearGourmetSparkles();
+
         // Fechar no meio da pulsacao tambem nao pode deixar verde residual.
         RestoreCardColors();
     }
@@ -112,6 +143,7 @@ public class FoodShopUGUIController : MonoBehaviour
         // O componente so roda com o painel aberto: reavalia Fome e saldo
         // enquanto o jogador esta na loja (sem depender de eventos).
         RefreshButtons();
+        UpdateGourmetRarityEffects();
     }
 
     // =========================================
@@ -135,11 +167,12 @@ public class FoodShopUGUIController : MonoBehaviour
         FoodBonusManager bonus = FoodBonusManager.Instance;
         foreach (FoodItemData food in all)
         {
-            if (food.tiers == null || food.tiers.Length == 0)
+            FoodTier[] resolved = GameBalanceRuntime.ResolveFoodTiers(food);
+            if (resolved == null || resolved.Length == 0)
                 continue;
             FoodTier tier = bonus != null
                 ? bonus.PeekNextTier(food, out _)
-                : food.tiers[0];
+                : resolved[0];
             entries.Add((food, tier));
         }
 
@@ -240,6 +273,12 @@ public class FoodShopUGUIController : MonoBehaviour
         }
 
         Image cardImage = card.GetComponent<Image>();
+        Transform rarityTransform = FindDirect(card, "RarityBG");
+        Image rarityBg = rarityTransform != null ? rarityTransform.GetComponent<Image>() : null;
+        TMP_Text rarityText = rarityTransform != null
+            ? rarityTransform.GetComponentInChildren<TMP_Text>(true)
+            : null;
+
         var entry = new FoodCard
         {
             Food = food,
@@ -249,6 +288,11 @@ public class FoodShopUGUIController : MonoBehaviour
             HungerText = hungerText,
             DescriptionText = descText,
             PriceText = priceText,
+            RarityBG = rarityBg,
+            RarityText = rarityText,
+            DefaultRaritySprite = rarityBg != null ? rarityBg.sprite : null,
+            DefaultRarityImageType = rarityBg != null ? rarityBg.type : Image.Type.Simple,
+            SparkleTimer = Random.Range(0f, gourmetSparkleInterval),
             CardImage = cardImage,
             DefaultColor = cardImage != null ? cardImage.color : Color.white,
             BuyTransform = buyTransform,
@@ -270,10 +314,11 @@ public class FoodShopUGUIController : MonoBehaviour
             return;
 
         FoodBonusManager bonus = FoodBonusManager.Instance;
+        FoodTier[] resolvedTiers = GameBalanceRuntime.ResolveFoodTiers(card.Food);
         bool alreadyMaxed = false;
         FoodTier tier = bonus != null
             ? bonus.PeekNextTier(card.Food, out alreadyMaxed)
-            : (card.Food.tiers != null && card.Food.tiers.Length > 0 ? card.Food.tiers[0] : null);
+            : (resolvedTiers != null && resolvedTiers.Length > 0 ? resolvedTiers[0] : null);
 
         if (tier == null)
             return;
@@ -281,12 +326,11 @@ public class FoodShopUGUIController : MonoBehaviour
         card.Tier = tier;
         int hungerPercent = Mathf.RoundToInt(tier.hungerRestore * 100f);
 
+        // Titulo mostra somente o nome da comida; a raridade aparece no RarityBG.
         if (card.TitleText != null)
-        {
-            card.TitleText.text = card.Food.tiers.Length > 1
-                ? $"{card.Food.foodName} ({tier.rarity})"
-                : card.Food.foodName;
-        }
+            card.TitleText.text = card.Food.foodName;
+
+        ApplyRarityBadge(card, tier.rarity);
 
         if (card.HungerText != null)
             card.HungerText.text = $"{hungerPercent}%";
@@ -552,6 +596,249 @@ public class FoodShopUGUIController : MonoBehaviour
 
         if (rect != null)
             Destroy(rect.gameObject);
+    }
+
+    // =========================================
+    // RARITY BG (Caseira / Artesanal / Gourmet)
+    // =========================================
+
+    private FoodRarityVisualsAsset ResolveRarityVisuals()
+    {
+        if (rarityVisuals == null)
+            rarityVisuals = FoodRarityVisualsAsset.Load();
+        return rarityVisuals;
+    }
+
+    private void ApplyRarityBadge(FoodCard card, FoodRarity rarity)
+    {
+        if (card.RarityText != null)
+            card.RarityText.text = rarity.ToString();
+
+        if (card.RarityBG == null)
+            return;
+
+        FoodRarityVisualsAsset visuals = ResolveRarityVisuals();
+        if (rarity == FoodRarity.Gourmet)
+        {
+            bool hasFrames = visuals != null && visuals.gourmetFrames != null && visuals.gourmetFrames.Length > 0;
+            if (hasFrames)
+            {
+                int frame = Mathf.FloorToInt(gourmetAnimTime * gourmetFrameRate) % visuals.gourmetFrames.Length;
+                card.RarityBG.sprite = visuals.gourmetFrames[frame];
+                card.RarityBG.type = Image.Type.Simple;
+                card.RarityBG.color = Color.white;
+            }
+            else
+            {
+                card.RarityBG.sprite = card.DefaultRaritySprite;
+                card.RarityBG.type = card.DefaultRarityImageType;
+                card.RarityBG.color = new Color(1f, 0.82f, 0.22f, 1f);
+            }
+
+            SetGourmetOverlayActive(card, hasFrames);
+        }
+        else
+        {
+            SetGourmetOverlayActive(card, false);
+            card.RarityBG.sprite = card.DefaultRaritySprite;
+            card.RarityBG.type = card.DefaultRarityImageType;
+            card.RarityBG.color = rarity == FoodRarity.Artesanal
+                ? artesanalColor
+                : caseiraColor;
+        }
+    }
+
+    /// <summary>
+    /// Overlay amarelo 50% por cima do spritesheet dourado (e abaixo do texto)
+    /// para suavizar a variacao de cor dos frames e manter "Gourmet" sempre legivel.
+    /// </summary>
+    private void SetGourmetOverlayActive(FoodCard card, bool active)
+    {
+        if (card == null || card.RarityBG == null)
+            return;
+
+        if (!active)
+        {
+            if (card.GourmetOverlay != null)
+                card.GourmetOverlay.gameObject.SetActive(false);
+            return;
+        }
+
+        if (card.GourmetOverlay == null)
+        {
+            Transform existing = FindDirect(card.RarityBG.transform, "GourmetYellowOverlay");
+            if (existing != null)
+            {
+                card.GourmetOverlay = existing.GetComponent<Image>();
+            }
+            else
+            {
+                GameObject go = new GameObject("GourmetYellowOverlay",
+                    typeof(RectTransform), typeof(CanvasRenderer), typeof(Image));
+                go.transform.SetParent(card.RarityBG.transform, false);
+                RectTransform rt = go.GetComponent<RectTransform>();
+                rt.anchorMin = Vector2.zero;
+                rt.anchorMax = Vector2.one;
+                rt.offsetMin = Vector2.zero;
+                rt.offsetMax = Vector2.zero;
+                // Primeiro filho: desenha acima do RarityBG animado e abaixo do Text (TMP).
+                rt.SetAsFirstSibling();
+
+                Image img = go.GetComponent<Image>();
+                img.sprite = card.DefaultRaritySprite;
+                img.type = card.DefaultRarityImageType;
+                img.raycastTarget = false;
+                card.GourmetOverlay = img;
+            }
+        }
+
+        if (card.GourmetOverlay != null)
+        {
+            card.GourmetOverlay.color = gourmetOverlayColor;
+            card.GourmetOverlay.transform.SetAsFirstSibling();
+            card.GourmetOverlay.gameObject.SetActive(true);
+        }
+    }
+
+    private void UpdateGourmetRarityEffects()
+    {
+        float dt = Mathf.Min(Time.unscaledDeltaTime, 0.05f);
+        gourmetAnimTime += dt;
+
+        FoodRarityVisualsAsset visuals = ResolveRarityVisuals();
+        Sprite[] frames = visuals != null ? visuals.gourmetFrames : null;
+        int frameIdx = (frames != null && frames.Length > 0)
+            ? Mathf.FloorToInt(gourmetAnimTime * gourmetFrameRate) % frames.Length
+            : -1;
+
+        for (int i = 0; i < cards.Count; i++)
+        {
+            FoodCard card = cards[i];
+            if (card == null || card.Tier == null || card.Tier.rarity != FoodRarity.Gourmet || card.RarityBG == null)
+                continue;
+
+            if (frameIdx >= 0 && frames[frameIdx] != null)
+            {
+                card.RarityBG.sprite = frames[frameIdx];
+                card.RarityBG.type = Image.Type.Simple;
+                card.RarityBG.color = Color.white;
+            }
+
+            card.SparkleTimer -= dt;
+            if (card.SparkleTimer <= 0f)
+            {
+                card.SparkleTimer = gourmetSparkleInterval * Random.Range(0.7f, 1.35f);
+                SpawnGourmetSparkle(card, visuals != null ? visuals.sparkleSprite : null);
+            }
+        }
+
+        // Atualiza particulas de brilho dourado existentes.
+        for (int i = gourmetSparkles.Count - 1; i >= 0; i--)
+        {
+            GourmetSparkle sp = gourmetSparkles[i];
+            if (sp == null || sp.Rect == null || sp.Image == null)
+            {
+                gourmetSparkles.RemoveAt(i);
+                continue;
+            }
+
+            sp.Age += dt;
+            if (sp.Age >= sp.Life)
+            {
+                Destroy(sp.Rect.gameObject);
+                gourmetSparkles.RemoveAt(i);
+                continue;
+            }
+
+            float t = sp.Age / sp.Life;
+            sp.Rect.anchoredPosition += sp.Velocity * dt;
+            sp.Rect.localRotation *= Quaternion.Euler(0f, 0f, sp.Spin * dt);
+            float scale = sp.MaxScale * Mathf.Sin(t * Mathf.PI);
+            sp.Rect.localScale = Vector3.one * Mathf.Max(0.05f, scale);
+            Color c = sp.BaseColor;
+            c.a = Mathf.Sin(t * Mathf.PI) * 0.95f;
+            sp.Image.color = c;
+        }
+    }
+
+    private void SpawnGourmetSparkle(FoodCard card, Sprite sparkleSprite)
+    {
+        if (card == null || card.RarityBG == null)
+            return;
+
+        if (card.SparkleLayer == null)
+        {
+            GameObject layerObj = new GameObject("GourmetSparkleLayer", typeof(RectTransform));
+            layerObj.transform.SetParent(card.RarityBG.transform, false);
+            RectTransform layerRt = layerObj.GetComponent<RectTransform>();
+            layerRt.anchorMin = Vector2.zero;
+            layerRt.anchorMax = Vector2.one;
+            layerRt.offsetMin = Vector2.zero;
+            layerRt.offsetMax = Vector2.zero;
+            layerRt.SetAsLastSibling();
+            card.SparkleLayer = layerRt;
+        }
+
+        Rect bgRect = card.RarityBG.rectTransform.rect;
+        float halfW = bgRect.width * 0.5f;
+        float halfH = bgRect.height * 0.5f;
+
+        // Nasce ao redor/borda do RarityBG e irradia para fora com brilho dourado.
+        float spawnX = Random.Range(-halfW * 0.95f, halfW * 0.95f);
+        float spawnY = Random.Range(-halfH * 0.85f, halfH * 0.85f);
+        Vector2 dir = new Vector2(spawnX, spawnY);
+        if (dir.sqrMagnitude < 0.01f)
+            dir = Random.insideUnitCircle.normalized;
+        else
+            dir.Normalize();
+
+        GameObject go = new GameObject("GoldSparkle",
+            typeof(RectTransform), typeof(CanvasRenderer), typeof(Image));
+        go.transform.SetParent(card.SparkleLayer, false);
+
+        RectTransform rt = go.GetComponent<RectTransform>();
+        rt.anchorMin = new Vector2(0.5f, 0.5f);
+        rt.anchorMax = new Vector2(0.5f, 0.5f);
+        rt.pivot = new Vector2(0.5f, 0.5f);
+        rt.anchoredPosition = new Vector2(spawnX, spawnY);
+        float size = Random.Range(14f, 26f);
+        rt.sizeDelta = new Vector2(size, size);
+        rt.localRotation = Quaternion.Euler(0f, 0f, Random.Range(-180f, 180f));
+        rt.localScale = Vector3.zero;
+
+        Image img = go.GetComponent<Image>();
+        img.sprite = sparkleSprite;
+        img.preserveAspect = true;
+        img.raycastTarget = false;
+
+        // Variacoes de dourado brilhante (ouro quente ate amarelo claro cintilante).
+        Color gold = Color.Lerp(
+            new Color(1f, 0.78f, 0.12f, 1f),
+            new Color(1f, 0.97f, 0.65f, 1f),
+            Random.value);
+        img.color = new Color(gold.r, gold.g, gold.b, 0f);
+
+        gourmetSparkles.Add(new GourmetSparkle
+        {
+            Rect = rt,
+            Image = img,
+            Velocity = dir * Random.Range(18f, 44f) + Vector2.up * Random.Range(10f, 26f),
+            Spin = Random.Range(-180f, 180f),
+            Life = Random.Range(0.55f, 0.95f),
+            Age = 0f,
+            MaxScale = Random.Range(0.85f, 1.35f),
+            BaseColor = gold
+        });
+    }
+
+    private void ClearGourmetSparkles()
+    {
+        for (int i = 0; i < gourmetSparkles.Count; i++)
+        {
+            if (gourmetSparkles[i] != null && gourmetSparkles[i].Rect != null)
+                Destroy(gourmetSparkles[i].Rect.gameObject);
+        }
+        gourmetSparkles.Clear();
     }
 
     // =========================================

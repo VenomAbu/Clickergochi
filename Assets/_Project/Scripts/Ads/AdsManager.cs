@@ -83,6 +83,9 @@ public class AdsManager : MonoBehaviour
 
     void Start()
     {
+#if UNITY_WEBGL
+        Debug.Log("[Ads] WebGL detectado: LevelPlay ignorado; usando simulador de anúncio.");
+#else
 #if UNITY_EDITOR
         Debug.Log("[Ads] Anúncios reais não aparecem no Editor. Teste em um celular Android.");
 #endif
@@ -96,6 +99,7 @@ public class AdsManager : MonoBehaviour
         LevelPlay.OnInitFailed += OnInitFailed;
         Debug.Log($"[Ads] Inicializando LevelPlay appKey='{AppKey}' rewardedId='{RewardedId}'...");
         LevelPlay.Init(AppKey);
+#endif
     }
 
     void OnInitSuccess(LevelPlayConfiguration config)

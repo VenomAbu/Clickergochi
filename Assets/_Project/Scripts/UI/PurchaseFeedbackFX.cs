@@ -44,6 +44,10 @@ public class PurchaseFeedbackFX : MonoBehaviour
     /// </summary>
     public void Play(Image cardImage, Color defaultColor, Transform source)
     {
+        // Painel fechado/inativo nao tem como rodar corrotina; evita erro no console.
+        if (!isActiveAndEnabled)
+            return;
+
         if (cardImage != null)
         {
             if (activeFlashes.TryGetValue(cardImage, out ActiveFlash existing) &&
@@ -122,7 +126,9 @@ public class PurchaseFeedbackFX : MonoBehaviour
 
     private void SpawnParticles(Transform source)
     {
-        if (source == null)
+        // Sem o componente ativo o StartCoroutine falha ("game object is
+        // inactive") e as particulas ficariam presas na cena.
+        if (!isActiveAndEnabled || source == null)
             return;
 
         Sprite sprite = ResolveSlimeSprite(source);

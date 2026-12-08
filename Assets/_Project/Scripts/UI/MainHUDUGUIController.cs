@@ -77,6 +77,8 @@ public class MainHUDUGUIController : MonoBehaviour
     private bool _hungerVisualsBuilt;
     private float _hungerGlowPhase;
     private static Sprite _proceduralRingSprite;
+    private static Sprite _proceduralResetIconSprite;
+    private Button _resetGameButton;
 
     private RoomController[] _roomControllers = new RoomController[0];
     private FurnitureManager _furniture;
@@ -94,6 +96,7 @@ public class MainHUDUGUIController : MonoBehaviour
     {
         Instance = this;
         ResolveReferences();
+        EnsureResetGameButton();
         UpdateAllMensure();
         UpdateSoundVisual();
         UpdateMusicVisual();
@@ -945,6 +948,266 @@ public class MainHUDUGUIController : MonoBehaviour
             musicIcon.SetActive(!muted);
         if (noMusicIcon != null)
             noMusicIcon.SetActive(muted);
+    }
+
+    // =========================================
+    // BOTAO DE REINICIAR O JOGO DO ZERO (HUD)
+    // =========================================
+
+    private void EnsureResetGameButton()
+    {
+        if (_resetGameButton != null)
+            return;
+
+        // Usa o ResetAllBtt da cena (HUD) se existir, preservando arte e posicao.
+        Transform sceneReset = FindInSceneByName("ResetAllBtt");
+        if (sceneReset != null)
+        {
+            Button btn = sceneReset.GetComponent<Button>();
+            if (btn == null)
+                btn = sceneReset.gameObject.AddComponent<Button>();
+
+            UIFeelGeral feel = sceneReset.GetComponent<UIFeelGeral>();
+            if (feel == null)
+                feel = sceneReset.gameObject.AddComponent<UIFeelGeral>();
+
+            _resetGameButton = btn;
+            _resetGameButton.onClick.AddListener(() =>
+            {
+                GameAudioManager.Instance?.PlayClick();
+                feel.PlayStretchAndSquash();
+                RequestResetGameConfirmation();
+            });
+            return;
+        }
+
+        Transform musicBtt = FindInSceneByName("MusicBtt");
+        if (musicBtt == null || musicBtt.parent == null)
+            return;
+
+        Transform existing = musicBtt.parent.Find("ResetGameBtt");
+        GameObject resetObj;
+        if (existing != null)
+        {
+            resetObj = existing.gameObject;
+        }
+        else
+        {
+            resetObj = Instantiate(musicBtt.gameObject, musicBtt.parent);
+            resetObj.name = "ResetGameBtt";
+
+            RectTransform musicRt = musicBtt as RectTransform;
+            RectTransform resetRt = resetObj.GetComponent<RectTransform>();
+            if (musicRt != null && resetRt != null)
+            {
+                float spacing = 180f;
+                Transform soundBtt = musicBtt.parent.Find("SoundBtt");
+                if (soundBtt is RectTransform soundRt)
+                {
+                    float delta = Mathf.Abs(soundRt.anchoredPosition.y - musicRt.anchoredPosition.y);
+                    if (delta > 10f)
+                        spacing = delta;
+                }
+                resetRt.anchoredPosition = new Vector2(
+                    musicRt.anchoredPosition.x,
+                    musicRt.anchoredPosition.y - spacing);
+            }
+
+            for (int i = resetObj.transform.childCount - 1; i >= 0; i--)
+                Destroy(resetObj.transform.GetChild(i).gameObject);
+
+            Image bg = resetObj.GetComponent<Image>();
+            if (bg != null)
+                bg.color = new Color(0.95f, 0.34f, 0.34f, 1f);
+
+            GameObject iconGo = new GameObject("ResetIcon",
+                typeof(RectTransform), typeof(CanvasRenderer), typeof(Image));
+            iconGo.transform.SetParent(resetObj.transform, false);
+            RectTransform iconRt = iconGo.GetComponent<RectTransform>();
+            iconRt.anchorMin = new Vector2(0.5f, 0.5f);
+            iconRt.anchorMax = new Vector2(0.5f, 0.5f);
+            iconRt.pivot = new Vector2(0.5f, 0.5f);
+            iconRt.anchoredPosition = Vector2.zero;
+            iconRt.sizeDelta = new Vector2(74f, 74f);
+
+            Image iconImg = iconGo.GetComponent<Image>();
+            iconImg.sprite = GetOrCreateResetIconSprite();
+            iconImg.color = Color.white;
+            iconImg.preserveAspect = true;
+            iconImg.raycastTarget = false;
+        }
+
+        Button oldBtn = resetObj.GetComponent<Button>();
+        ColorBlock colors = oldBtn != null ? oldBtn.colors : ColorBlock.defaultColorBlock;
+        Graphic targetGraphic = oldBtn != null ? oldBtn.targetGraphic : resetObj.GetComponent<Image>();
+        if (oldBtn != null)
+            DestroyImmediate(oldBtn);
+
+        _resetGameButton = resetObj.AddComponent<Button>();
+        _resetGameButton.targetGraphic = targetGraphic;
+        _resetGameButton.colors = colors;
+
+        UIFeelGeral fallbackFeel = resetObj.GetComponent<UIFeelGeral>();
+        if (fallbackFeel == null)
+            fallbackFeel = resetObj.AddComponent<UIFeelGeral>();
+
+        _resetGameButton.onClick.AddListener(() =>
+        {
+            GameAudioManager.Instance?.PlayClick();
+            fallbackFeel.PlayStretchAndSquash();
+            RequestResetGameConfirmation();
+        });
+    }
+
+    private static Transform FindInSceneByName(string objectName)
+    {
+        foreach (Transform t in FindObjectsByType<Transform>(
+                     FindObjectsInactive.Include, FindObjectsSortMode.None))
+        {
+            if (t.name == objectName)
+                return t;
+        }
+        return null;
+    }
+
+    private void RequestResetGameConfirmation()
+    {
+        PopUpConfirmController confirm2 = PopUpConfirmController.FindPopUpConfirm2();
+        if (confirm2 != null)
+        {
+            confirm2.Show(
+                "Reiniciar Jogo?",
+                "Todo o seu progresso será apagado e o jogo vai começar do zero.",
+                "Reiniciar",
+                ExecuteFullGameReset);
+            return;
+        }
+
+        PopupController popup = PopupController.Instance;
+        if (popup != null)
+        {
+            popup.ShowConfirm(
+                "Reiniciar Jogo?",
+                "Todo o seu progresso será apagado e o jogo vai começar do zero.",
+                "Reiniciar",
+                ExecuteFullGameReset);
+            return;
+        }
+
+        ExecuteFullGameReset();
+    }
+
+    /// <summary>Reinicia completamente o jogo do zero (save, comodos, moveis, skins, stickers, anuncios, cuidados).</summary>
+    public void ExecuteFullGameReset()
+    {
+        SaveManager.Instance?.ResetAllData();
+        FoodBonusManager.Instance?.ClearAllEffects();
+        SlimeManager.Instance?.ClearEuphoria(true);
+        SlimeSkinShopUGUIController.ApplyEquipped();
+        PopupController.Instance?.ApplySavedSkins();
+
+        FurnitureManager.Instance?.NotifyBalanceChanged();
+        FoodBonusManager.Instance?.NotifyBalanceChanged();
+
+        SlimeSkinShopUGUIController slimeShop =
+            FindFirstObjectByType<SlimeSkinShopUGUIController>(FindObjectsInactive.Include);
+        if (slimeShop != null)
+            slimeShop.RefreshButtons();
+
+        SkinShopUGUIController skinShop =
+            FindFirstObjectByType<SkinShopUGUIController>(FindObjectsInactive.Include);
+        if (skinShop != null)
+            skinShop.RefreshButtons();
+
+        HorizontalNavegationController nav =
+            FindFirstObjectByType<HorizontalNavegationController>(FindObjectsInactive.Include);
+        if (nav != null && _roomControllers != null)
+        {
+            for (int i = 0; i < _roomControllers.Length; i++)
+            {
+                if (_roomControllers[i] != null && _roomControllers[i].Room == RoomKind.Quarto)
+                {
+                    nav.SetCurrentPanel(_roomControllers[i].gameObject);
+                    break;
+                }
+            }
+        }
+
+        PullFromManager();
+        Debug.Log("[HUD] Jogo reiniciado do zero pelo jogador.");
+    }
+
+    /// <summary>Gera um icone vetorial nitido de seta circular (reiniciar) em 128x128.</summary>
+    private static Sprite GetOrCreateResetIconSprite()
+    {
+        if (_proceduralResetIconSprite != null)
+            return _proceduralResetIconSprite;
+
+        const int size = 128;
+        Texture2D tex = new Texture2D(size, size, TextureFormat.RGBA32, false)
+        {
+            name = "HUDResetIconSprite",
+            filterMode = FilterMode.Bilinear,
+            wrapMode = TextureWrapMode.Clamp
+        };
+
+        Color32[] pixels = new Color32[size * size];
+        float c = (size - 1) * 0.5f;
+        float rOuter = size * 0.39f;
+        float rInner = size * 0.255f;
+
+        // Pontos do triangulo da ponta da seta (no topo-direita do arco)
+        Vector2 tip = new Vector2(c + size * 0.34f, c + size * 0.14f);
+        Vector2 p1 = new Vector2(c + size * 0.12f, c + size * 0.27f);
+        Vector2 p2 = new Vector2(c + size * 0.37f, c + size * 0.37f);
+
+        for (int y = 0; y < size; y++)
+        {
+            for (int x = 0; x < size; x++)
+            {
+                float dx = x - c;
+                float dy = y - c;
+                float dist = Mathf.Sqrt(dx * dx + dy * dy);
+                float angleDeg = Mathf.Atan2(dy, dx) * Mathf.Rad2Deg;
+                if (angleDeg < 0f) angleDeg += 360f;
+
+                float alpha = 0f;
+
+                // Arco circular de ~285 graus (de 45 deg ate 330 deg no sentido anti-horario)
+                bool inArcAngle = angleDeg >= 42f && angleDeg <= 332f;
+                if (inArcAngle)
+                {
+                    float aOuter = Mathf.Clamp01((rOuter - dist) * 0.9f + 0.5f);
+                    float aInner = Mathf.Clamp01((dist - rInner) * 0.9f + 0.5f);
+                    alpha = Mathf.Max(alpha, Mathf.Min(aOuter, aInner));
+                }
+
+                // Ponta da seta (triangulo preenchido)
+                Vector2 pt = new Vector2(x, y);
+                if (PointInTriangle(pt, tip, p1, p2))
+                    alpha = 1f;
+
+                byte a = (byte)Mathf.RoundToInt(Mathf.Clamp01(alpha) * 255f);
+                pixels[y * size + x] = new Color32(255, 255, 255, a);
+            }
+        }
+
+        tex.SetPixels32(pixels);
+        tex.Apply(false, false);
+
+        _proceduralResetIconSprite = Sprite.Create(
+            tex, new Rect(0, 0, size, size), new Vector2(0.5f, 0.5f), 100f);
+        return _proceduralResetIconSprite;
+    }
+
+    private static bool PointInTriangle(Vector2 p, Vector2 a, Vector2 b, Vector2 c)
+    {
+        float d1 = (p.x - b.x) * (a.y - b.y) - (a.x - b.x) * (p.y - b.y);
+        float d2 = (p.x - c.x) * (b.y - c.y) - (b.x - c.x) * (p.y - c.y);
+        float d3 = (p.x - a.x) * (c.y - a.y) - (c.x - a.x) * (p.y - a.y);
+        bool hasNeg = (d1 < 0f) || (d2 < 0f) || (d3 < 0f);
+        bool hasPos = (d1 > 0f) || (d2 > 0f) || (d3 > 0f);
+        return !(hasNeg && hasPos);
     }
 
 }

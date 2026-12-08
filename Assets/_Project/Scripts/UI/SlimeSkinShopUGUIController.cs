@@ -200,9 +200,10 @@ public class SlimeSkinShopUGUIController : MonoBehaviour
         PopupController popup = PopupController.Instance;
         if (popup != null)
         {
+            int price = GameBalanceRuntime.GetSlimeSkinPrice(skin);
             popup.ShowConfirm(
                 skin.skinName,
-                $"Skin de Slime\nPor {skin.skinPrice} gosma?",
+                $"Skin de Slime\nPor {price} gosma?",
                 "Comprar",
                 DoBuy,
                 skin.skinImage);
@@ -217,7 +218,7 @@ public class SlimeSkinShopUGUIController : MonoBehaviour
     /// Rotulo e estado por card: bloqueado mostra o preco (so habilita com
     /// gosma); dono vira "Equipar"; equipada fica "Equipada" travada.
     /// </summary>
-    private void RefreshButtons()
+    public void RefreshButtons()
     {
         SaveManager manager = SaveManager.Instance;
         SaveData save = manager != null ? manager.GetSaveData() : null;
@@ -236,18 +237,19 @@ public class SlimeSkinShopUGUIController : MonoBehaviour
             bool owned = IsOwned(slot.Skin);
             bool isEquipped = owned && slot.Skin == equipped;
 
+            int skinPrice = GameBalanceRuntime.GetSlimeSkinPrice(slot.Skin);
             if (slot.Label != null)
             {
                 slot.Label.text = owned
                     ? isEquipped ? "Equipada" : "Equipar"
-                    : slot.Skin.skinPrice.ToString();
+                    : skinPrice.ToString();
             }
 
             if (slot.Button != null)
             {
                 slot.Button.interactable = owned
                     ? !isEquipped
-                    : goo >= slot.Skin.skinPrice;
+                    : goo >= skinPrice;
             }
 
             if (slot.Icon != null)
@@ -267,7 +269,8 @@ public class SlimeSkinShopUGUIController : MonoBehaviour
     {
         if (skin == null)
             return false;
-        if (skin.skinPrice <= 0 || string.IsNullOrEmpty(skin.skinId))
+        int price = GameBalanceRuntime.GetSlimeSkinPrice(skin);
+        if (price <= 0 || string.IsNullOrEmpty(skin.skinId))
             return true;
 
         SaveManager manager = SaveManager.Instance;
@@ -282,12 +285,13 @@ public class SlimeSkinShopUGUIController : MonoBehaviour
     /// </summary>
     private static bool Buy(SlimeSkinData skin)
     {
-        if (skin == null || skin.skinPrice <= 0 ||
+        int price = GameBalanceRuntime.GetSlimeSkinPrice(skin);
+        if (skin == null || price <= 0 ||
             string.IsNullOrEmpty(skin.skinId) || IsOwned(skin))
             return false;
 
         SlimeManager slime = SlimeManager.Instance;
-        if (slime == null || !slime.SpendGoo(skin.skinPrice))
+        if (slime == null || !slime.SpendGoo(price))
             return false;
 
         SaveManager manager = SaveManager.Instance;
@@ -419,7 +423,7 @@ public class SlimeSkinShopUGUIController : MonoBehaviour
         {
             SlimeSkinData skin = catalog[i];
             if (skin != null &&
-                (skin.skinPrice <= 0 || string.IsNullOrEmpty(skin.skinId)))
+                (GameBalanceRuntime.GetSlimeSkinPrice(skin) <= 0 || string.IsNullOrEmpty(skin.skinId)))
                 return skin;
         }
 

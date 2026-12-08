@@ -68,9 +68,9 @@ public class FoodTier
             case FoodEffectKind.CritChanceBonus:
                 return $"+{v * 100f:0.#}% de Crítico por {effectDurationMinutes:0.#} min";
             case FoodEffectKind.StickerPackBonus:
-                return $"+{v:0} stickers no proximo pacote";
+                return $"{v:0} stickers no proximo pacote";
             case FoodEffectKind.EventChanceBonus:
-                return $"+{v * 100f:0.#}% de eventos aleatorios por {effectDurationMinutes:0.#} min";
+                return $"-{v * 100f:0.#}% tempo de queda do presente por {effectDurationMinutes:0.#} min";
             case FoodEffectKind.ComodoCostGoo:
                 return $"Gosma igual a {v * 100f:0.#}% do custo do cômodo";
             case FoodEffectKind.HungerFill:

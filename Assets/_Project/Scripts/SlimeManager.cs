@@ -115,8 +115,25 @@ public class SlimeManager : MonoBehaviour
     public float Hygiene => Save().hygiene;
     /// <summary>Gosma base por clique do Inspector (1 = cliques simples).</summary>
     public float BaseGooPerClick => baseGooPerClick;
+    public float EuphoriaTriggerThreshold => euphoriaTriggerThreshold;
+    public float EuphoriaDurationHours => euphoriaDurationHours;
     public bool FunBonusActive => funBonusClicksLeft > 0 && funBonusTimer > 0f;
     public int FunBonusClicksLeft => funBonusClicksLeft;
+
+    /// <summary>Aplica parametros globais vindos do GameBalanceRuntime (site ou JSON).</summary>
+    public void ApplyBalanceGlobal(GlobalBalanceEntry g)
+    {
+        if (g == null)
+            return;
+
+        baseGooPerClick = Mathf.Max(0.01f, g.baseGooPerClick);
+        euphoriaTriggerThreshold = Mathf.Clamp(g.euphoriaTriggerThreshold, 0.1f, 1f);
+        euphoriaDurationHours = Mathf.Max(0.05f, g.euphoriaDurationHours);
+        hungerDecayPerHour = Mathf.Max(0f, g.hungerDecayPerHour);
+        funDecayPerHour = Mathf.Max(0f, g.funDecayPerHour);
+        hygieneDecayPerHour = Mathf.Max(0f, g.hygieneDecayPerHour);
+        NotifyStateChanged();
+    }
 
     private SaveData Save()
     {
@@ -151,6 +168,8 @@ public class SlimeManager : MonoBehaviour
     private void OnEnable()
     {
         _instance = this;
+        if (GameBalanceRuntime.HasOverride && GameBalanceRuntime.Global != null)
+            ApplyBalanceGlobal(GameBalanceRuntime.Global);
         SubscribeToSaveManager();
         InitializeCareDecay();
         lastEuphoriaForBoost = IsEuphoric;
@@ -383,14 +402,14 @@ public class SlimeManager : MonoBehaviour
         ApplyPendingCareDecay();
         SaveData data = Save();
 
-        float roomLevel = 1f;
+        float roomBaseClick = baseGooPerClick;
         float wardrobeBonus = 0f;
         float critChance = 0f;
         float critMultiplier = 5f;
         FurnitureManager furniture = FurnitureManager.Instance;
         if (furniture != null)
         {
-            roomLevel = EffectiveClickRoomLevel(furniture);
+            roomBaseClick = EffectiveClickRoomBase(furniture);
             wardrobeBonus = furniture.WardrobeBonusFraction;
             critChance = furniture.DresserCritChance;
             critMultiplier = furniture.CritMultiplier;
@@ -405,7 +424,7 @@ public class SlimeManager : MonoBehaviour
 
         // Walkman (sticker): adiciona +10 fixos ao clique-base do Comodo e
         // +100% de gosma por clique (somado em ClickGooBonusFraction junto ao Controle Retro).
-        float cliqueBase = baseGooPerClick * roomLevel + StickerManager.ClickBaseFlatBonus;
+        float cliqueBase = roomBaseClick + StickerManager.ClickBaseFlatBonus;
         bool critical = critChance > 0f && UnityEngine.Random.value < critChance;
         LastClickWasCritical = critical;
         float gain = cliqueBase * (1f + wardrobeBonus);
@@ -466,29 +485,29 @@ public class SlimeManager : MonoBehaviour
     /// </summary>
     public float StandardClickGoo()
     {
-        float roomLevel = 1f;
+        float roomBaseClick = baseGooPerClick;
         float wardrobeBonus = 0f;
         FurnitureManager furniture = FurnitureManager.Instance;
         if (furniture != null)
         {
-            roomLevel = EffectiveClickRoomLevel(furniture);
+            roomBaseClick = EffectiveClickRoomBase(furniture);
             wardrobeBonus = furniture.WardrobeBonusFraction;
         }
-        return (baseGooPerClick * roomLevel + StickerManager.ClickBaseFlatBonus)
+        return (roomBaseClick + StickerManager.ClickBaseFlatBonus)
             * (1f + wardrobeBonus)
             * (1f + StickerManager.ClickGooBonusFraction);
     }
 
     /// <summary>
-    /// Nivel do comodo usado no clique-base. Se o jogador estiver visualizando
-    /// um comodo ainda bloqueado, mantem o nivel do Quarto para nao penalizar o clique.
+    /// Clique-base do comodo atual (suporta formula ou tabela manual por sala).
+    /// Se o jogador estiver visualizando um comodo bloqueado, usa o Quarto.
     /// </summary>
-    private static float EffectiveClickRoomLevel(FurnitureManager furniture)
+    private static float EffectiveClickRoomBase(FurnitureManager furniture)
     {
         RoomKind room = HorizontalNavegationController.CurrentRoom;
         if (!furniture.IsRoomUnlocked(room))
             room = RoomKind.Quarto;
-        return furniture.RoomLevel(room);
+        return furniture.RoomBaseClick(room);
     }
 
     /// <summary>
@@ -533,12 +552,45 @@ public class SlimeManager : MonoBehaviour
     {
         ApplyPendingCareDecay();
         SaveData data = Save();
-        data.hunger = Mathf.Clamp01(hunger);
+        data.hunger = Mathf.Clamp(hunger, 0f, MaxHunger);
         data.fun = Mathf.Clamp01(fun);
         if (data.fun >= 1f && !FunBonusActive)
             ActivateFunBonus();
         data.hygiene = Mathf.Clamp01(hygiene);
         CheckEuphoriaTrigger();
+        Commit();
+    }
+
+    /// <summary>Define a quantidade de gosma diretamente (usado pelo painel do GD).</summary>
+    public void SetGoo(float amount)
+    {
+        SaveData data = Save();
+        data.goo = Mathf.Max(0f, amount);
+        Commit();
+    }
+
+    /// <summary>Controle completo da euforia para o painel de testes do GD.</summary>
+    public void SetEuphoriaTesting(bool active, bool adBoost, float durationHours = -1f)
+    {
+        SaveData data = Save();
+        data.adEuphoriaBoostActive = active && adBoost;
+        bool wasEuphoric = IsEuphoric;
+        manualEuphoriaOverride = active;
+        if (active)
+        {
+            float hours = durationHours > 0f ? durationHours : Mathf.Max(0.01f, euphoriaDurationHours);
+            data.euphoriaEndUtc = DateTime.UtcNow.AddHours(hours).ToString("o");
+            lastEuphoriaForBoost = true;
+            RefreshEuphoriaMultiplier();
+            if (!wasEuphoric)
+                GameAudioManager.Instance?.PlayEuforiaStart();
+        }
+        else
+        {
+            data.euphoriaEndUtc = string.Empty;
+            lastEuphoriaForBoost = false;
+            UnregisterMultiplier(EuphoriaId);
+        }
         Commit();
     }
 

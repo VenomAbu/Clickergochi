@@ -370,16 +370,16 @@ public class FurnitureShopUI
             case FurnitureKind.Bed:
             case FurnitureKind.Vaso:
             case FurnitureKind.Geladeira:
-                return $"{FormatGoo(FurnitureManager.BedGooRate(level))} gosma/s";
+                return $"{FormatGoo(FurnitureManager.GooRateFor(kind, level))} gosma/s";
             case FurnitureKind.Wardrobe:
             case FurnitureKind.Banheira:
             case FurnitureKind.Microondas:
-                return $"+{FormatPercent(FurnitureManager.WardrobeBonusAt(level))} por clique";
+                return $"+{FormatPercent(FurnitureManager.ClickBonusFor(kind, level))} por clique";
             case FurnitureKind.Dresser:
             case FurnitureKind.Pia:
             case FurnitureKind.Mesa:
             default:
-                float chance = FurnitureManager.DresserCritChanceAt(level) * 100f;
+                float chance = FurnitureManager.CritChanceFor(kind, level) * 100f;
                 return $"{chance.ToString("0.##")}% de chance crítica";
         }
     }

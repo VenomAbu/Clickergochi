@@ -28,10 +28,23 @@ public sealed class PresentClickBonusController : MonoBehaviour
 
     private Coroutine _routine;
     private bool _multiplierRegistered;
+    private float _remainingSeconds;
+
+    public float BonusMultiplier => clickMultiplier;
+    public float DurationSeconds => durationSeconds;
+    public float RemainingSeconds => _routine != null ? Mathf.Max(0f, _remainingSeconds) : 0f;
+
+    public void ApplyBalance(float multiplier, float duration)
+    {
+        clickMultiplier = Mathf.Max(1f, multiplier);
+        durationSeconds = Mathf.Max(0.5f, duration);
+    }
 
     private void Awake()
     {
         Instance = this;
+        if (GameBalanceRuntime.HasOverride && GameBalanceRuntime.Global != null)
+            ApplyBalance(GameBalanceRuntime.Global.presentBonusMultiplier, GameBalanceRuntime.Global.presentBonusDuration);
         ResolveReferences();
         SetBonusUi(false);
     }
@@ -80,14 +93,17 @@ public sealed class PresentClickBonusController : MonoBehaviour
         SetBonusUi(true);
 
         float elapsed = 0f;
+        _remainingSeconds = durationSeconds;
         while (elapsed < durationSeconds)
         {
             elapsed += Time.unscaledDeltaTime;
+            _remainingSeconds = Mathf.Max(0f, durationSeconds - elapsed);
             if (bonusTimeFill != null)
                 bonusTimeFill.fillAmount = Mathf.Clamp01(
-                    (durationSeconds - elapsed) / durationSeconds);
+                    _remainingSeconds / durationSeconds);
             yield return null;
         }
+        _remainingSeconds = 0f;
 
         // O fade da musica e agendado pelo GameAudioManager e termina 1s
         // depois do efeito; nao interromper aqui.

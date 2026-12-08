@@ -417,10 +417,11 @@ public class SkinShopUGUIController : MonoBehaviour
         PopupController popup = PopupController.Instance;
         if (popup != null)
         {
+            int price = GameBalanceRuntime.GetFurnitureSkinPrice(skin);
             popup.ShowConfirm(
                 skin.skinName,
                 $"Skin de {FurnitureShopUI.FurnitureName(kind)}\n" +
-                $"Por {skin.skinPrice} gosma?",
+                $"Por {price} gosma?",
                 "Comprar",
                 DoBuy,
                 skin.skinImage);
@@ -435,7 +436,7 @@ public class SkinShopUGUIController : MonoBehaviour
     /// Rotulo e estado por slot: bloqueado mostra o preco (so habilita com
     /// gosma); dono vira "Equipar"; equipada fica "Equipada" travada.
     /// </summary>
-    private void RefreshButtons()
+    public void RefreshButtons()
     {
         SaveManager manager = SaveManager.Instance;
         SaveData save = manager != null ? manager.GetSaveData() : null;
@@ -454,18 +455,19 @@ public class SkinShopUGUIController : MonoBehaviour
                 (int)slot.Kind < save.furnitureSkinIndex.Length &&
                 save.furnitureSkinIndex[(int)slot.Kind] == slot.Index;
 
+            int skinPrice = GameBalanceRuntime.GetFurnitureSkinPrice(slot.Skin);
             if (slot.Label != null)
             {
                 slot.Label.text = owned
                     ? equipped ? "Equipada" : "Equipar"
-                    : slot.Skin.skinPrice.ToString();
+                    : skinPrice.ToString();
             }
 
             if (slot.Button != null)
             {
                 slot.Button.interactable = owned
                     ? !equipped
-                    : goo >= slot.Skin.skinPrice;
+                    : goo >= skinPrice;
             }
 
             if (slot.Icon != null)

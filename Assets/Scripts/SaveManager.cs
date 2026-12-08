@@ -120,6 +120,10 @@ public class SaveManager : MonoBehaviour
 
         string json = JsonUtility.ToJson(saveData, true);
         File.WriteAllText(savePath, json);
+#if UNITY_WEBGL && !UNITY_EDITOR
+        // Garante sync do filesystem IndexedDB no navegador.
+        PlayerPrefs.Save();
+#endif
         SaveDataChanged?.Invoke(saveData);
         Debug.Log($"Game saved to: {savePath}");
     }
@@ -258,6 +262,40 @@ public class SaveManager : MonoBehaviour
         data.ownedStickers?.Clear();
         data.stickerRarities?.Clear();
         data.seenStickers?.Clear();
+    }
+
+    /// <summary>
+    /// Simula o reset diario das 07:00 para testes do GD: zera recompensas de
+    /// anuncios e todos os stickers do album imediatamente.
+    /// </summary>
+    public void ForceSimulateDailyReset7h()
+    {
+        EnsureInitialized();
+        if (saveData == null)
+            saveData = new SaveData();
+
+        string currentDay = DailyResetSchedule.CurrentResetDay();
+        saveData.adRewardDay = "";
+        saveData.adRewardWatchedCount = 0;
+        saveData.adEuphoriaBoostActive = false;
+        ClearStickersOnData(saveData);
+        saveData.stickerResetDay = currentDay;
+        WriteSave();
+        StickerCollection.NotifyExternalChange();
+    }
+
+    /// <summary>
+    /// Apaga todo o progresso do save (estado de jogador novo) para testes do GD.
+    /// </summary>
+    public void ResetAllData()
+    {
+        EnsureInitialized();
+        saveData = new SaveData();
+        saveData.stickerResetDay = DailyResetSchedule.CurrentResetDay();
+        WriteSave();
+        SaveDataLoaded?.Invoke(saveData);
+        SaveDataChanged?.Invoke(saveData);
+        StickerCollection.NotifyExternalChange();
     }
 
     private void EnsureInitialized()

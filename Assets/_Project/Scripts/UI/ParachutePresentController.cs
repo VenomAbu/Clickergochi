@@ -24,6 +24,8 @@ public sealed class ParachutePresentController : MonoBehaviour, IPointerClickHan
     public Material whiteFlashMaterial;
 
     [Header("Queda")]
+    [Tooltip("Se false, o presente nao cai automaticamente (controlado pelo painel do GD).")]
+    [SerializeField] private bool spawnEnabled = true;
     [Tooltip("Segundos entre um presente e outro (120 = 2 minutos).")]
     [SerializeField] private float spawnInterval = 120f;
     [SerializeField] private float fallSpeed = 70f;
@@ -77,6 +79,16 @@ public sealed class ParachutePresentController : MonoBehaviour, IPointerClickHan
     private Material _chuteOriginalMaterial;
 
     public int HitsLeft => Mathf.Max(0, hitsToDestroy - _hits);
+    public bool SpawnEnabled
+    {
+        get => spawnEnabled;
+        set => spawnEnabled = value;
+    }
+    public float SpawnInterval
+    {
+        get => spawnInterval;
+        set => spawnInterval = Mathf.Max(1f, value);
+    }
 
     private void Awake()
     {
@@ -132,6 +144,12 @@ public sealed class ParachutePresentController : MonoBehaviour, IPointerClickHan
 
     private void Start()
     {
+        if (GameBalanceRuntime.HasOverride && GameBalanceRuntime.Global != null)
+        {
+            spawnEnabled = GameBalanceRuntime.Global.presentEnabled;
+            spawnInterval = Mathf.Max(1f, GameBalanceRuntime.Global.presentSpawnInterval);
+        }
+
         _active = false;
         _destroying = false;
         _group.alpha = 0f;
@@ -149,17 +167,35 @@ public sealed class ParachutePresentController : MonoBehaviour, IPointerClickHan
     {
         while (true)
         {
-            // Bonus de eventos aleatorios (comida Macarrao Cremoso + sticker
-            // Trevo da Sorte) aumentam a frequencia de aparicao do presente.
+            // Macarrao Cremoso (comida) e Trevo da Sorte (sticker) diminuem
+            // diretamente o tempo de espera para o presente cair.
             float elapsed = 0f;
-            while (elapsed < spawnInterval)
+            while (true)
             {
-                float foodBonus = FoodBonusManager.Instance != null
+                if (!spawnEnabled)
+                {
+                    yield return null;
+                    continue;
+                }
+
+                float foodReduction = FoodBonusManager.Instance != null
                     ? FoodBonusManager.Instance.EventChanceBonus
                     : 0f;
-                float rate = (1f + foodBonus) * (1f + StickerManager.EventChanceBonusFraction);
-                elapsed += Time.deltaTime * Mathf.Max(0.1f, rate);
+                float stickerReduction = StickerManager.EventChanceBonusFraction;
+                float effectiveInterval = spawnInterval
+                    * Mathf.Clamp(1f - foodReduction - stickerReduction, 0.1f, 1f);
+
+                if (elapsed >= effectiveInterval)
+                    break;
+
+                elapsed += Time.deltaTime;
                 yield return null;
+            }
+
+            if (!spawnEnabled)
+            {
+                yield return null;
+                continue;
             }
 
             SpawnNow();

@@ -38,6 +38,10 @@ public sealed class GameAudioManager : MonoBehaviour
     [SerializeField] private AudioClip packMusicClip;
     [SerializeField] private AudioClip packMusicAfterClip;
 
+    [Header("Abertura do jogo")]
+    [Tooltip("SFX tocado quando a tela de carregamento aparece.")]
+    [SerializeField] private AudioClip openScreenClip;
+
     [Header("Audio dos eventos do jogo")]
     [SerializeField] private AudioClip openPresentClip;
     [SerializeField] private AudioClip lostPresentClip;
@@ -77,10 +81,15 @@ public sealed class GameAudioManager : MonoBehaviour
     public bool IsMusicMuted => _musicMuted;
     public float UIVolume => uiVolume;
     public float MusicVolume => musicVolume;
+    public bool HasGameplayAudioStarted => _gameplayAudioStarted;
 
     private bool _sfxMuted;
     private bool _musicMuted;
     private bool _musicSuppressed;
+    // Enquanto a tela de carregamento esta na frente, nada de musica/SFX:
+    // so o OpenScreen pode tocar. A abertura do audio de gameplay acontece
+    // quando a tela de carregamento termina.
+    private bool _gameplayAudioStarted;
     private AudioSource _sfxSource;
     private AudioSource[] _sfxSources;
     private int _nextSfxSource;
@@ -133,6 +142,11 @@ public sealed class GameAudioManager : MonoBehaviour
 
         if (startMusicOnAwake)
             StartMusic();
+
+        // Se a cena nao tiver tela de carregamento (ou ela estiver desativada),
+        // libera o audio imediatamente para o jogo nao ficar mudo.
+        if (FindFirstObjectByType<LoadingScreenController>() == null)
+            BeginGameplayAudio();
 
         ApplyMusicState();
         SfxMuteChanged?.Invoke(_sfxMuted);
@@ -312,10 +326,48 @@ public sealed class GameAudioManager : MonoBehaviour
     public void PlayBuy() =>
         PlayClip(buyClip, "ui-buy", new[] { 523f, 659f, 784f }, 0.09f, 0.4f);
 
+    /// <summary>
+    /// SFX da abertura da tela de carregamento. Ignora o bloqueio de audio do
+    /// carregamento (e o unico som permitido antes do jogo comecar).
+    /// </summary>
+    public void PlayOpenScreen()
+    {
+        AudioClip clip = openScreenClip != null
+            ? openScreenClip
+            : ResolveClip(null, openClip);
+
+        if (clip != null)
+        {
+            PlayClip(clip, true);
+            return;
+        }
+
+        PlayClip(SynthTone("ui-open", 440f, 680f, 0.12f, 0.35f), true);
+    }
+
+    /// <summary>
+    /// Libera musica e SFX depois que a tela de carregamento termina.
+    /// Chamado pelo LoadingScreenController antes de destruir a tela.
+    /// </summary>
+    public void BeginGameplayAudio()
+    {
+        if (_gameplayAudioStarted)
+            return;
+
+        _gameplayAudioStarted = true;
+        StartMusic();
+        ApplyMusicState();
+    }
+
     /// <summary>Toca um clipe avulso respeitando volume, mute e variacao de pitch.</summary>
-    public void PlayClip(AudioClip clip)
+    public void PlayClip(AudioClip clip) => PlayClip(clip, false);
+
+    private void PlayClip(AudioClip clip, bool ignoreLoadingGate)
     {
         if (!Application.isPlaying || clip == null || _sfxMuted || _sfxSources == null)
+            return;
+
+        if (!ignoreLoadingGate && !_gameplayAudioStarted)
             return;
 
         AudioSource source = NextSfxSource();
@@ -387,7 +439,7 @@ public sealed class GameAudioManager : MonoBehaviour
 
     private void PlayPackLoop(AudioSource source, AudioClip clip, bool applyPitch = true)
     {
-        if (source == null || clip == null)
+        if (!_gameplayAudioStarted || source == null || clip == null)
             return;
 
         // Troca o clipe mesmo se o anterior ainda estiver tocando.
@@ -404,7 +456,8 @@ public sealed class GameAudioManager : MonoBehaviour
 
     private void PlayPackOneShot(AudioClip clip)
     {
-        if (_packOneShotSource == null || clip == null || _sfxMuted)
+        if (!_gameplayAudioStarted || _packOneShotSource == null || clip == null ||
+            _sfxMuted)
             return;
 
         _packOneShotSource.volume = uiVolume;
@@ -760,6 +813,10 @@ public sealed class GameAudioManager : MonoBehaviour
         if (!Application.isPlaying || musicClip == null)
             return;
 
+        // A musica espera a tela de carregamento terminar.
+        if (!_gameplayAudioStarted)
+            return;
+
         EnsureMusicSource();
         if (_musicSuppressed)
         {
@@ -849,8 +906,8 @@ public sealed class GameAudioManager : MonoBehaviour
             return;
 
         _musicSource.volume = _musicMuted ? 0f : musicVolume;
-        if (!_musicMuted && !_musicSuppressed && Application.isPlaying &&
-            musicClip != null && !_musicSource.isPlaying)
+        if (_gameplayAudioStarted && !_musicMuted && !_musicSuppressed &&
+            Application.isPlaying && musicClip != null && !_musicSource.isPlaying)
         {
             if (_musicSource.clip == null)
                 _musicSource.clip = musicClip;

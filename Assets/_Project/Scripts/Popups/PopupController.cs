@@ -471,7 +471,8 @@ public class PopupController : MonoBehaviour
     {
         if (skin == null)
             return false;
-        if (skin.skinPrice <= 0 || string.IsNullOrEmpty(skin.skinId))
+        int price = GameBalanceRuntime.GetFurnitureSkinPrice(skin);
+        if (price <= 0 || string.IsNullOrEmpty(skin.skinId))
             return true;
 
         SaveManager manager = SaveManager.Instance;
@@ -486,12 +487,13 @@ public class PopupController : MonoBehaviour
     /// </summary>
     public static bool BuySkin(FurnitureSkinData skin)
     {
-        if (skin == null || skin.skinPrice <= 0 ||
+        int price = GameBalanceRuntime.GetFurnitureSkinPrice(skin);
+        if (skin == null || price <= 0 ||
             string.IsNullOrEmpty(skin.skinId) || IsSkinOwned(skin))
             return false;
 
         SlimeManager slime = SlimeManager.Instance;
-        if (slime == null || !slime.SpendGoo(skin.skinPrice))
+        if (slime == null || !slime.SpendGoo(price))
             return false;
 
         SaveManager manager = SaveManager.Instance;
@@ -546,7 +548,7 @@ public class PopupController : MonoBehaviour
             GameAudioManager.Instance?.PlayBuy();
     }
 
-    private void ApplySavedSkins()
+    public void ApplySavedSkins()
     {
         foreach (FurnitureKind kind in kindImages.Keys)
             ApplySkin(kind);

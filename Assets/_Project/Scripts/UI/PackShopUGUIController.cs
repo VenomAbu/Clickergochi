@@ -120,6 +120,13 @@ public class PackShopUGUIController : MonoBehaviour
     private TMP_Text goldenPriceLabel;
 
     private StickerData openedSticker;
+    private readonly Queue<StickerData> pendingPackStickers = new();
+    private int totalPackStickers = 1;
+    private int shownPackStickerIndex = 1;
+    private int pendingLegendaryDuplicateCount;
+    private Sprite lastDuplicateIcon;
+    private TMP_Text exitButtonLabel;
+    private string defaultExitButtonText;
 
     /// <summary>
     /// Lendário repetido so credita a gosma quando o jogador sai da tela do
@@ -153,6 +160,8 @@ public class PackShopUGUIController : MonoBehaviour
         CreateClickBlocker();
         WireBuyButtons();
         WireResultButtons();
+        if (GameBalanceRuntime.HasOverride && GameBalanceRuntime.Packs != null)
+            ApplyBalance(GameBalanceRuntime.Packs);
         ResetView();
     }
 
@@ -231,6 +240,26 @@ public class PackShopUGUIController : MonoBehaviour
             goldenPackPrice = FurnitureShopUI.FormatCompact(goldenPackCost);
             RefreshPackBuyButtons();
         }
+    }
+
+    public float[] ComumPackChances => comumPackChances;
+    public float[] GoldenPackChances => goldenPackChances;
+    public int LegendaryDuplicateClicks => legendaryDuplicateClicks;
+
+    /// <summary>Aplica precos, chances de drop e cliques repetidos vindos do GameBalanceRuntime.</summary>
+    public void ApplyBalance(PackBalanceEntry p)
+    {
+        if (p == null)
+            return;
+
+        ComumPackCost = p.comumPrice;
+        GoldenPackCost = p.goldenPrice;
+        if (p.comumChances != null && p.comumChances.Length >= 3)
+            comumPackChances = new[] { p.comumChances[0], p.comumChances[1], p.comumChances[2] };
+        if (p.goldenChances != null && p.goldenChances.Length >= 3)
+            goldenPackChances = new[] { p.goldenChances[0], p.goldenChances[1], p.goldenChances[2] };
+        legendaryDuplicateClicks = Mathf.Max(1, p.legendaryDuplicateClicks);
+        RefreshPackBuyButtons();
     }
 
     private void ResolvePackBuyButtons()
@@ -411,9 +440,32 @@ public class PackShopUGUIController : MonoBehaviour
         StopSway();
         SetActive(clickBlocker, false);
 
-        // Sorteia o sticker usando as chances do pacote que está sendo aberto.
-        openedSticker = RollSticker(
-            activePack == comunState ? comumPackChances : goldenPackChances);
+        // Panquecas com Mel: define o total exato de stickers neste pacote
+        // (2 se Artesanal, 3 se Gourmet; sem Panquecas = 1 sticker).
+        float[] packChances = activePack == comunState ? comumPackChances : goldenPackChances;
+        int pancakeTotal = FoodBonusManager.Instance != null
+            ? FoodBonusManager.Instance.TakeStickerPackBonus()
+            : 0;
+
+        pendingPackStickers.Clear();
+        pendingLegendaryDuplicateCount = 0;
+        lastDuplicateIcon = null;
+        totalPackStickers = pancakeTotal > 1 ? pancakeTotal : 1;
+        shownPackStickerIndex = 1;
+
+        for (int i = 0; i < totalPackStickers; i++)
+        {
+            StickerData rolled = RollSticker(packChances);
+            if (rolled != null)
+                pendingPackStickers.Enqueue(rolled);
+        }
+
+        openedSticker = pendingPackStickers.Count > 0
+            ? pendingPackStickers.Dequeue()
+            : RollSticker(packChances);
+
+        if (totalPackStickers > 1)
+            Debug.Log($"[Pack] Panquecas com Mel ativa: pacote traz exatamente {totalPackStickers} stickers.");
 
         openCoroutine = StartCoroutine(OpenRoutine(activePack));
     }
@@ -495,7 +547,7 @@ public class PackShopUGUIController : MonoBehaviour
                 continue;
 
             withImage.Add(sticker);
-            int rarity = (int)sticker.rarity;
+            int rarity = (int)sticker.EffectiveBaseRarity;
             if (rarity < 0 || rarity >= pools.Length)
                 continue;
 
@@ -653,8 +705,13 @@ public class PackShopUGUIController : MonoBehaviour
         // O sticker revelado entra no save (ou sobe de tier) antes da animacao:
         // a raridade mostrada ja e a efetiva apos uma repeticao.
         StickerDuplicateResult duplicate = StickerCollection.Unlock(sticker);
-        pendingLegendaryDuplicateReward =
-            duplicate == StickerDuplicateResult.LegendaryDuplicate;
+        if (duplicate == StickerDuplicateResult.LegendaryDuplicate)
+        {
+            pendingLegendaryDuplicateReward = true;
+            pendingLegendaryDuplicateCount++;
+            if (sticker != null && sticker.stickerImage != null)
+                lastDuplicateIcon = sticker.stickerImage;
+        }
 
         // Fase 3: Lendario toca OpenPackMusic, Epico toca ComumPack e Comum
         // entra direto em OpenPackMusicAfter em loop.
@@ -662,12 +719,34 @@ public class PackShopUGUIController : MonoBehaviour
         GameAudioManager.Instance?.StartPackPostOpenAudio(rarity);
 
         ApplyStickerData(sticker);
+        UpdateExitButtonLabel();
 
         SetActive(packStickerResult, true);
         SetActive(stickerResultClickArea, true);
         SetActive(stickerResultExitBtt, false);
 
         resultGrowCoroutine = StartCoroutine(ResultGrowRoutine());
+    }
+
+    private void UpdateExitButtonLabel()
+    {
+        if (stickerResultExitBtt == null)
+            return;
+
+        if (exitButtonLabel == null)
+        {
+            exitButtonLabel = stickerResultExitBtt.GetComponentInChildren<TMP_Text>(true);
+            if (exitButtonLabel != null)
+                defaultExitButtonText = exitButtonLabel.text;
+        }
+
+        if (exitButtonLabel == null)
+            return;
+
+        if (pendingPackStickers.Count > 0)
+            exitButtonLabel.text = $"Próximo ({shownPackStickerIndex}/{totalPackStickers})";
+        else if (!string.IsNullOrEmpty(defaultExitButtonText))
+            exitButtonLabel.text = defaultExitButtonText;
     }
 
     private void ApplyStickerData(StickerData sticker)
@@ -956,26 +1035,51 @@ public class PackShopUGUIController : MonoBehaviour
 
     private void OnExitResult()
     {
+        if (openCoroutine != null)
+            return;
+
+        // Se o pacote tem mais stickers (Panquecas com Mel: 2 Artesanal / 3 Gourmet),
+        // revela o proximo sticker e para ao zerar a fila, voltando para PackUI ou
+        // para a sala de origem (HorizontalNavegation) quando veio de anuncio.
+        if (pendingPackStickers.Count > 0)
+        {
+            StopResultAnimations();
+            ClearStars();
+            openedSticker = pendingPackStickers.Dequeue();
+            shownPackStickerIndex++;
+            if (openedStickerRect != null)
+                SpawnStars(openedStickerRect);
+            ShowStickerResult(openedSticker);
+            return;
+        }
+
         Action exit = adExitAction;
-        bool rewardDuplicate = pendingLegendaryDuplicateReward;
+        int duplicateCount = pendingLegendaryDuplicateCount > 0
+            ? pendingLegendaryDuplicateCount
+            : (pendingLegendaryDuplicateReward ? 1 : 0);
         pendingLegendaryDuplicateReward = false;
-        Sprite icon = openedStickerImage != null ? openedStickerImage.sprite : null;
+        pendingLegendaryDuplicateCount = 0;
+        Sprite icon = lastDuplicateIcon != null
+            ? lastDuplicateIcon
+            : (openedStickerImage != null ? openedStickerImage.sprite : null);
+        lastDuplicateIcon = null;
 
         ResetView();
         exit?.Invoke();
 
         // Lendario repetido: o popup so aparece depois de sair da tela.
-        if (rewardDuplicate)
-            GrantLegendaryDuplicateReward(icon);
+        if (duplicateCount > 0)
+            GrantLegendaryDuplicateReward(icon, duplicateCount);
     }
 
-    private void GrantLegendaryDuplicateReward(Sprite icon)
+    private void GrantLegendaryDuplicateReward(Sprite icon, int duplicateCount = 1)
     {
+        int totalClicks = legendaryDuplicateClicks * Mathf.Max(1, duplicateCount);
         SlimeManager slime = SlimeManager.Instance;
         float perClick = slime != null ? slime.StandardClickGoo() : 1f;
         float amount = slime != null
-            ? slime.ClickGooRewardAmount(legendaryDuplicateClicks)
-            : perClick * legendaryDuplicateClicks;
+            ? slime.ClickGooRewardAmount(totalClicks)
+            : perClick * totalClicks;
 
         if (slime != null)
         {
@@ -994,8 +1098,8 @@ public class PackShopUGUIController : MonoBehaviour
             manager.RequestSave();
         }
 
-        Debug.Log($"[Pack] Lendario repetido: +{amount:0.#} gosma " +
-                  $"({legendaryDuplicateClicks} cliques x {perClick:0.##}).");
+        Debug.Log($"[Pack] Lendario repetido (x{duplicateCount}): +{amount:0.#} gosma " +
+                  $"({totalClicks} cliques x {perClick:0.##}).");
 
         PopUpConfirmController popup = PopUpConfirmController.FindPopUpConfirm2();
         if (popup == null)
@@ -1006,11 +1110,13 @@ public class PackShopUGUIController : MonoBehaviour
             return;
         }
 
+        string msg = duplicateCount > 1
+            ? $"{duplicateCount} stickers Lendários já eram seus. Você ganhou o equivalente a {totalClicks} cliques no slime: +{amount:0.#} de gosma ({perClick:0.##} por clique agora)."
+            : $"Esse sticker Lendário já era seu. Você ganhou o equivalente a {totalClicks} cliques no slime: +{amount:0.#} de gosma ({perClick:0.##} por clique agora).";
+
         popup.Show(
             "Sticker repetido!",
-            $"Esse sticker Lendário já era seu. Você ganhou o equivalente a " +
-            $"{legendaryDuplicateClicks} cliques no slime: +{amount:0.#} de gosma " +
-            $"({perClick:0.##} por clique agora).",
+            msg,
             null,
             null,
             icon,
@@ -1083,7 +1189,14 @@ public class PackShopUGUIController : MonoBehaviour
 
         activeTitleCount = 0;
         openedSticker = null;
+        pendingPackStickers.Clear();
+        totalPackStickers = 1;
+        shownPackStickerIndex = 1;
         pendingLegendaryDuplicateReward = false;
+        pendingLegendaryDuplicateCount = 0;
+        lastDuplicateIcon = null;
+        if (exitButtonLabel != null && !string.IsNullOrEmpty(defaultExitButtonText))
+            exitButtonLabel.text = defaultExitButtonText;
     }
 
     // =========================================

@@ -44,13 +44,38 @@ public class StickerData : ScriptableObject
     /// <summary>Valor do efeito no tier atual (rarity do sticker).</summary>
     public float EffectValue => EffectValueFor(rarity);
 
+    /// <summary>Raridade base efetiva (considera override do GameBalanceRuntime).</summary>
+    public StickerRarity EffectiveBaseRarity
+    {
+        get
+        {
+            if (GameBalanceRuntime.HasOverride &&
+                GameBalanceRuntime.TryGetSticker(this, out StickerBalanceEntry entry))
+                return (StickerRarity)Mathf.Clamp(entry.baseRarity, 0, 2);
+            return rarity;
+        }
+    }
+
     /// <summary>
     /// Valor do efeito em um tier explicito. A raridade efetiva vem do save
     /// (StickerCollection), porque um sticker repetido sobe de tier.
     /// </summary>
     public float EffectValueFor(StickerRarity tier)
     {
-        StickerRarity effective = (StickerRarity)Mathf.Max((int)tier, (int)rarity);
+        StickerRarity baseTier = EffectiveBaseRarity;
+        StickerRarity effective = (StickerRarity)Mathf.Max((int)tier, (int)baseTier);
+
+        if (GameBalanceRuntime.HasOverride &&
+            GameBalanceRuntime.TryGetSticker(this, out StickerBalanceEntry entry))
+        {
+            switch (effective)
+            {
+                case StickerRarity.Epico: return Mathf.Max(0f, entry.valueEpico);
+                case StickerRarity.Lendario: return Mathf.Max(0f, entry.valueLendario);
+                default: return Mathf.Max(0f, entry.valueComum);
+            }
+        }
+
         switch (effective)
         {
             case StickerRarity.Epico:

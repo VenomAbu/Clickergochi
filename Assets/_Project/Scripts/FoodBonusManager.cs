@@ -53,6 +53,38 @@ public class FoodBonusManager : MonoBehaviour
     /// <summary>Disparado quando buffs expiram ou um alimento e consumido.</summary>
     public event Action StateChanged;
 
+    public void NotifyBalanceChanged() => StateChanged?.Invoke();
+
+    /// <summary>Limpa todos os efeitos e descontos ativos de comida (painel do GD).</summary>
+    public void ClearAllEffects()
+    {
+        SaveData data = Save();
+        if (data == null)
+            return;
+
+        data.foodBuffs?.Clear();
+        data.nextFurnitureDiscount = 0f;
+        data.nextComodoDiscount = 0f;
+        data.furnitureDiscountTier = -1;
+        data.comodoDiscountTier = -1;
+        data.pendingStickerPackBonus = 0;
+        data.stickerPackBonusTier = -1;
+
+        SlimeManager.Instance?.ClampHungerToMax();
+        SaveManager.Instance?.Save();
+        StateChanged?.Invoke();
+    }
+
+    /// <summary>Snapshot dos buffs ativos de comida para telemetria do site GD.</summary>
+    public List<ActiveFoodBuff> GetActiveBuffsSnapshot()
+    {
+        PruneExpired();
+        SaveData data = Save();
+        if (data == null || data.foodBuffs == null)
+            return new List<ActiveFoodBuff>();
+        return new List<ActiveFoodBuff>(data.foodBuffs);
+    }
+
     /// <summary>Bonus de teto de fome ativo da Fruta Estranha (0.50 = +50% -> 150%).</summary>
     public float HungerCapBonusFraction => SumActive(FoodEffectKind.HungerFill);
 
@@ -69,7 +101,10 @@ public class FoodBonusManager : MonoBehaviour
         {
             SlimeManager slime = SlimeManager.Instance;
             float max = slime != null ? slime.MaxHunger : 1f;
-            return Mathf.Max(0f, max - EatThresholdMargin);
+            float margin = GameBalanceRuntime.HasOverride && GameBalanceRuntime.Global != null
+                ? Mathf.Clamp(GameBalanceRuntime.Global.maxHungerEatMargin, 0f, 0.5f)
+                : EatThresholdMargin;
+            return Mathf.Max(0f, max - margin);
         }
     }
 
@@ -149,21 +184,22 @@ public class FoodBonusManager : MonoBehaviour
     public FoodTier PeekNextTier(FoodItemData food, out bool alreadyAtMaxEffect)
     {
         alreadyAtMaxEffect = false;
-        if (food == null || food.tiers == null || food.tiers.Length == 0)
+        FoodTier[] tiers = GameBalanceRuntime.ResolveFoodTiers(food);
+        if (tiers.Length == 0)
             return null;
 
-        int activeIdx = FindActiveTierIndex(food);
+        int activeIdx = FindActiveTierIndex(food, tiers);
         if (activeIdx < 0)
-            return food.tiers[0];
+            return tiers[0];
 
-        int lastIdx = food.tiers.Length - 1;
+        int lastIdx = tiers.Length - 1;
         if (activeIdx >= lastIdx)
         {
             alreadyAtMaxEffect = true;
-            return food.tiers[lastIdx];
+            return tiers[lastIdx];
         }
 
-        return food.tiers[activeIdx + 1];
+        return tiers[activeIdx + 1];
     }
 
     /// <summary>
@@ -184,37 +220,37 @@ public class FoodBonusManager : MonoBehaviour
         return CanEat;
     }
 
-    private int FindActiveTierIndex(FoodItemData food)
+    private int FindActiveTierIndex(FoodItemData food, FoodTier[] tiers)
     {
-        if (food == null || food.tiers == null || food.tiers.Length == 0)
+        if (food == null || tiers == null || tiers.Length == 0)
             return -1;
 
         SaveData data = Save();
         if (data == null)
             return -1;
 
-        FoodEffectKind effect = food.tiers[0].effect;
+        FoodEffectKind effect = tiers[0].effect;
         switch (effect)
         {
             case FoodEffectKind.FurnitureDiscount:
                 return data.nextFurnitureDiscount > 0f
-                    ? Mathf.Clamp(data.furnitureDiscountTier, 0, food.tiers.Length - 1)
+                    ? Mathf.Clamp(data.furnitureDiscountTier, 0, tiers.Length - 1)
                     : -1;
 
             case FoodEffectKind.ComodoDiscount:
                 return data.nextComodoDiscount > 0f
-                    ? Mathf.Clamp(data.comodoDiscountTier, 0, food.tiers.Length - 1)
+                    ? Mathf.Clamp(data.comodoDiscountTier, 0, tiers.Length - 1)
                     : -1;
 
             case FoodEffectKind.StickerPackBonus:
                 return data.pendingStickerPackBonus > 0
-                    ? Mathf.Clamp(data.stickerPackBonusTier, 0, food.tiers.Length - 1)
+                    ? Mathf.Clamp(data.stickerPackBonusTier, 0, tiers.Length - 1)
                     : -1;
 
             default:
                 ActiveFoodBuff active = FindActiveBuff(data, effect);
                 return active != null
-                    ? Mathf.Clamp(active.tierIndex, 0, food.tiers.Length - 1)
+                    ? Mathf.Clamp(active.tierIndex, 0, tiers.Length - 1)
                     : -1;
         }
     }
@@ -237,7 +273,8 @@ public class FoodBonusManager : MonoBehaviour
     /// </summary>
     public bool TryEat(FoodItemData food, FoodTier requestedTier)
     {
-        if (food == null || food.tiers == null || food.tiers.Length == 0)
+        FoodTier[] tiers = GameBalanceRuntime.ResolveFoodTiers(food);
+        if (tiers.Length == 0)
             return false;
 
         PruneExpired();
@@ -246,11 +283,11 @@ public class FoodBonusManager : MonoBehaviour
         if (slime == null || !CanBuyFood(food))
             return false;
 
-        int activeIdx = FindActiveTierIndex(food);
-        int lastIdx = food.tiers.Length - 1;
+        int activeIdx = FindActiveTierIndex(food, tiers);
+        int lastIdx = tiers.Length - 1;
         bool alreadyAtMax = activeIdx >= lastIdx;
         int nextIdx = alreadyAtMax ? lastIdx : activeIdx + 1;
-        FoodTier tier = food.tiers[nextIdx];
+        FoodTier tier = tiers[nextIdx];
 
         if (!slime.SpendGoo(tier.price))
             return false;
@@ -411,6 +448,24 @@ public class FoodBonusManager : MonoBehaviour
             data.nextComodoDiscount = 0f;
             data.comodoDiscountTier = -1;
         }
+    }
+
+    /// <summary>
+    /// Consome o bonus da comida Panquecas com Mel (total de 2 stickers se Artesanal
+    /// ou 3 se Gourmet) ao abrir um pacote de stickers.
+    /// </summary>
+    public int TakeStickerPackBonus()
+    {
+        SaveData data = Save();
+        if (data == null || data.pendingStickerPackBonus <= 0)
+            return 0;
+
+        int bonus = data.pendingStickerPackBonus;
+        data.pendingStickerPackBonus = 0;
+        data.stickerPackBonusTier = -1;
+        SaveManager.Instance?.Save();
+        StateChanged?.Invoke();
+        return bonus;
     }
 
     // ---- Internos ----

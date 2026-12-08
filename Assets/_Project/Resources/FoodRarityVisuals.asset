@@ -1,0 +1,20 @@
+%YAML 1.1
+%TAG !u! tag:unity3d.com,2011:
+--- !u!114 &11400000
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 0}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 09053611e1bb9f945830589a6b833c5e, type: 3}
+  m_Name: FoodRarityVisuals
+  m_EditorClassIdentifier: Assembly-CSharp::FoodRarityVisualsAsset
+  gourmetFrames:
+  - {fileID: -2616873138774273927, guid: fb578c7cad38f0b4fa19488615b4c17b, type: 3}
+  - {fileID: 895828299, guid: fb578c7cad38f0b4fa19488615b4c17b, type: 3}
+  - {fileID: -2023532209, guid: fb578c7cad38f0b4fa19488615b4c17b, type: 3}
+  - {fileID: 1815774235, guid: fb578c7cad38f0b4fa19488615b4c17b, type: 3}
+  sparkleSprite: {fileID: 5822653755368913648, guid: 310713fdf187bed4d96ea019ebc17eeb, type: 3}

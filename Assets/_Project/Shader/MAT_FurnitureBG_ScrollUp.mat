@@ -46,7 +46,7 @@ Material:
     m_Colors:
     - _AspectScale: {r: 1, g: 1, b: 1, a: 1}
     - _Color: {r: 1, g: 1, b: 1, a: 1}
-    - _ScrollSpeed: {r: 0, g: -0.007, b: 0, a: 0}
+    - _ScrollSpeed: {r: 0, g: 0.05, b: 0, a: 0}
     - _SeamOffset: {r: 0, g: 0, b: 0, a: 0}
     - _UVOffset: {r: 0, g: 0, b: 0, a: 0}
   m_BuildTextureStacks: []
