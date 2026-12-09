@@ -13,7 +13,8 @@
 
 ## Screenshots
 
-<img width="406" height="721" alt="Clickergochi" src="https://github.com/user-attachments/assets/cd7c32fb-6845-42e8-8160-8b6136f77532" />
+<img width="347" height="464" alt="image" src="https://github.com/user-attachments/assets/2eae1cf9-ee90-4010-ab94-d8f829b65e78" />
+
 
 ---
 
