@@ -1,4 +1,4 @@
-# Clickergochi
+# Slime Clicker!!
 
 ![Unity](https://img.shields.io/badge/Unity-6000.3.10f1-black?logo=unity)
 ![Render Pipeline](https://img.shields.io/badge/Rendering-URP_17.3-blue)
@@ -7,7 +7,7 @@
 ![Orientation](https://img.shields.io/badge/Orientation-Portrait-lightgrey)
 ![Ads](https://img.shields.io/badge/Ads-LevelPlay_9.6-orange)
 
-**Clickergochi** (in-game name: **Slime Clicker!!**) is a mobile idle/clicker pet-care game built in Unity. Tap the slime to earn **goo**, keep its **hunger / fun / hygiene** meters alive, evolve three rooms (**Bedroom → Kitchen → Bathroom**), upgrade furniture that boosts clicking, passive production and crits, feed it special foods, collect sticker packs, unlock slime and furniture skins, and come back to offline goo production.
+**Slime Clicker!!** is a mobile idle/clicker pet-care game built in Unity. Tap the slime to earn **goo**, keep its **hunger / fun / hygiene** meters alive, evolve three rooms (**Bedroom → Kitchen → Bathroom**), upgrade furniture that boosts clicking, passive production and crits, feed it special foods, collect sticker packs, unlock slime and furniture skins, and come back to offline goo production.
 
 ---
 
